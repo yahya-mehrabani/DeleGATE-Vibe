@@ -1,0 +1,74 @@
+{
+  "notes": [
+    "n=2 per task per agent; samples are small, no statistical significance is claimed",
+    "passed is checker-derived (artifact ground truth), never self-report"
+  ],
+  "records": [
+    {
+      "agent": "opencode",
+      "checker": "exact-match",
+      "duration_s": 6.579,
+      "exit_code": 0,
+      "fingerprint": "cfg-803d421da2f045ffbe6a05de",
+      "outcome": "succeeded",
+      "parse_error_count": 0,
+      "passed": true,
+      "task": "file-exact",
+      "trial": 1,
+      "truncated": false
+    },
+    {
+      "agent": "opencode",
+      "checker": "exact-match",
+      "duration_s": 6.326,
+      "exit_code": 0,
+      "fingerprint": "cfg-803d421da2f045ffbe6a05de",
+      "outcome": "succeeded",
+      "parse_error_count": 0,
+      "passed": true,
+      "task": "file-exact",
+      "trial": 2,
+      "truncated": false
+    },
+    {
+      "agent": "opencode",
+      "checker": "exact-match",
+      "duration_s": 4.97,
+      "exit_code": 0,
+      "fingerprint": "cfg-803d421da2f045ffbe6a05de",
+      "outcome": "succeeded",
+      "parse_error_count": 0,
+      "passed": true,
+      "task": "compute-sum",
+      "trial": 1,
+      "truncated": false
+    },
+    {
+      "agent": "opencode",
+      "checker": "exact-match",
+      "duration_s": 4.817,
+      "exit_code": 0,
+      "fingerprint": "cfg-803d421da2f045ffbe6a05de",
+      "outcome": "succeeded",
+      "parse_error_count": 0,
+      "passed": true,
+      "task": "compute-sum",
+      "trial": 2,
+      "truncated": false
+    }
+  ],
+  "suite_version": "bench-v1",
+  "summary": {
+    "opencode": {
+      "duration_max_s": 6.579,
+      "duration_median_s": 5.648,
+      "outcomes": {
+        "succeeded": 4
+      },
+      "pass_rate": 1.0,
+      "passed": 4,
+      "trials": 4
+    }
+  },
+  "trials_per_task": 2
+}
