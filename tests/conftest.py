@@ -11,8 +11,32 @@ from pathlib import Path
 import pytest
 
 from delegate.audit import AuditLog
-from delegate.isolation import IsolationEnvelope
+from delegate.diagnostics import security_evidence_from_verification
+from delegate.isolation import IsolationEnvelope, Verification
 from delegate.supervisor import WorkerSupervisor
+
+
+def make_verification(
+    state: str = "VERIFIED",
+    isolation_id: str = "iso-test-1",
+    backend: str = "namespace",
+    network: str = "deny",
+) -> Verification:
+    """A synthetic Verification for policy/contract tests. Only 'VERIFIED' with
+    all canaries passing counts as verified, mirroring the envelope contract."""
+    passed = {"net": "pass", "tmpfs_privacy": "pass", "env": "pass"}
+    return Verification(
+        isolation_id=isolation_id,
+        backend=backend,
+        state=state,
+        network=network,
+        canaries=passed if state == "VERIFIED" else {},
+        error=None if state == "VERIFIED" else "canary failure",
+    )
+
+
+def make_evidence(fingerprint: str, verification: Verification):
+    return security_evidence_from_verification(fingerprint, verification)
 
 
 def _git(repo: Path, *args: str) -> None:

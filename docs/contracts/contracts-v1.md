@@ -55,6 +55,15 @@ never abort the stream.
 Decisions are append-only and deterministic for identical requests. Denial never degrades to a
 weaker run.
 
+v1.1 (2026-12-08): dispatch authorization consumes the actual `Verification` of one isolation
+instance plus the `EvidenceRecord` registered for that SAME instance id and configuration
+fingerprint (fresh within the configured max age). There is no caller-supplied
+`isolation_state` input. Evidence from another instance, another fingerprint, an unscoped
+legacy record, a failed verification, or a non-security dimension is denied with
+`E_EVIDENCE_MISMATCH`; missing/expired evidence with `E_STALE_SECURITY_EVIDENCE`. A slot is
+acquired only on `allow` and must be released exactly once; pre-authorization failures never
+consume capacity.
+
 ## C-004 Workspace provision / release
 
 ```json
@@ -88,3 +97,36 @@ private tmpfs: persistent worker state would be silently ephemeral (S-2).
 
 C-006 EvidenceRecord, C-007 Selection, C-008 ValidationReport follow the same versioning rules;
 fields defined in the Phase 4/5/6 implementation reports before use.
+
+v1.1 (2026-12-08): `EvidenceRecord` carries an optional `isolation_id`. Security evidence
+produced from an envelope verification is bound to that instance id and fingerprint; only such
+instance-bound, fresh, successful records can back dispatch authorization. Unscoped legacy
+records remain readable for diagnostics but are non-authorizing. Freshness of UTC `Z`
+timestamps is computed timezone-aware (pinned to UTC), never via local-time interpretation.
+Known limitation: `agent_digest`, resolved model, and loaded extensions may be `unknown` and
+are not attested by this evidence.
+
+v1.2 (2026-12-08) — C-006 fingerprint field semantics. Every field is classified as
+**Observed** (directly inspected), **Declared** (configuration supplied, not
+independently verified), or **Unknown** (not available/not reliably observable):
+
+| Field | Class | Notes |
+|---|---|---|
+| `agent`, `agent_version` | Declared | adapter capability declaration |
+| `agent_digest` | Unknown | binary not attested |
+| `model_requested` | Declared | adapter/config value; may be `default` |
+| `model_resolved` | Unknown | not exposed by the agent event envelope |
+| `effort` | Unknown | not exposed |
+| `invocation_mode` | Declared | e.g. `headless` |
+| `permission_policy` | Unknown | DeleGATE does not enforce agent tool permissions; value is `unknown`, never an enforcement claim |
+| `isolation_backend`, `isolation_policy` | Observed | derived from the effective `IsolationEnvelope` via `isolation_fingerprint_fields()`; callers cannot declare them |
+| `runtime_version`, `os`, `kernel` | Observed | host platform |
+| `extensions_loaded` | Unknown | extension state is not inspected; value is `unknown`, never an observed empty set |
+| `auth_method_class` | Declared | e.g. `none` |
+
+`isolation_backend`/`isolation_policy` participate directly in fingerprint identity:
+a network-denied and a network-allowed configuration are different identities, and
+evidence bound to one can never authorize the other. Changing an unobservable
+configuration (e.g. the CLI's own extension or permission settings) does NOT change
+the fingerprint: fingerprints are configuration identities, not full agent-runtime
+attestation. Unknown fields are honest limitations of this milestone.

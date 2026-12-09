@@ -133,10 +133,13 @@ def test_edit_task_artifact_truthfulness(oc, net_supervisor, tmp_path):
 def test_policy_gates_network_for_live_agent(net_supervisor):
     supervisor, envelope = net_supervisor
     policy = PolicyService(network_permitted=False)
+    from conftest import make_evidence, make_verification
     from delegate.events import PolicyDenied
 
+    verification = make_verification(network="allow")
     with pytest.raises(PolicyDenied):
         policy.evaluate_dispatch(
-            attempt="oc-net", fingerprint="cfg-x", isolation_state="VERIFIED",
-            deadline_s=60, wants_network=True, security_evidence_fresh=True,
+            attempt="oc-net", fingerprint="cfg-x", verification=verification,
+            evidence=make_evidence("cfg-x", verification),
+            deadline_s=60, wants_network=True,
         )

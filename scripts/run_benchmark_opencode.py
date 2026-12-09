@@ -2,16 +2,24 @@
 
 Usage: python3 scripts/run_benchmark_opencode.py [state_dir]
 
-Security evidence is seeded from an actual verified isolation instance (canaries
-must pass first). The report is written to <state_dir>/benchmark-report.json and
-printed. n is small by design; no significance claims are made.
+No security evidence is seeded here. Every trial independently follows the full
+trust chain: fresh isolation instance -> verification -> instance-bound evidence
+registration -> policy authorization -> worker spawn. The fingerprint-level
+pre-filter is disabled for this script because it is redundant with per-trial
+gating and only a manually seeded record could ever satisfy it. The report is
+written to <state_dir>/benchmark-report.json and printed. n is small by design;
+no significance claims are made.
+
+WARNING: benchmark trials run a real agent under a network-allow envelope with
+host-wide egress. DeleGATE does not confine the filesystem outside the private
+/tmp mount and does not enforce OpenCode tool/MCP/plugin permissions. Run this
+only in a disposable or otherwise approved environment.
 """
 
 from __future__ import annotations
 
 import json
 import sys
-import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -25,9 +33,8 @@ from delegate.benchmark import (  # noqa: E402
     artifact_equals,
     write_report,
 )
-from delegate.diagnostics import EvidenceRecord, EvidenceRegistry  # noqa: E402
+from delegate.diagnostics import EvidenceRegistry  # noqa: E402
 from delegate.isolation import IsolationEnvelope  # noqa: E402
-from delegate.orchestrator import fingerprint_for  # noqa: E402
 
 TASKS = [
     BenchmarkTask(
@@ -64,23 +71,15 @@ def main() -> int:
         raise SystemExit(f"isolation verification failed: {verified.canaries}")
 
     registry = EvidenceRegistry(state_dir)
-    fp = fingerprint_for(adapter, "net-allow;tmpfs-private")
-    registry.record(
-        EvidenceRecord(
-            fingerprint=fp,
-            dimension="security.isolation_verified",
-            level="Verified",
-            scope="host namespace envelope",
-            procedure="canary-verified instance (net-allow;tmpfs-private)",
-            result=True,
-            timestamp=time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
-            environment=f"{verified.isolation_id}",
-        )
-    )
 
     audit = AuditLog(state_dir / "audit.jsonl")
     runner = BenchmarkRunner(state_dir, audit, envelope, registry, suite_version="bench-v1")
-    report = runner.run({"opencode": adapter}, TASKS, trials_per_task=2)
+    report = runner.run(
+        {"opencode": adapter},
+        TASKS,
+        trials_per_task=2,
+        require_fresh_security_evidence=False,
+    )
     out = state_dir / "benchmark-report.json"
     write_report(report, out)
     print(json.dumps(report.to_dict(), indent=2, sort_keys=True))

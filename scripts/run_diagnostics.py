@@ -5,6 +5,15 @@ Usage: python3 scripts/run_diagnostics.py opencode [state_dir]
 Every probe runs inside a verified isolation instance with its own deadline and
 records an Observed-level evidence record. The JSON report is secret-free by
 construction (fingerprint fields are validated; prompts are synthetic).
+
+SECURITY BOUNDARY: diagnostics execute a real agent and do NOT pass through the
+orchestrator's PolicyService — no dispatch budget or evidence-gated authorization
+applies to this path. The network-allow profile used here provides host-wide
+egress (not destination-scoped); the filesystem outside the private /tmp mount is
+not confined; OpenCode tool/MCP/plugin permissions are not enforced by DeleGATE.
+Run this only explicitly, as the operator, in a disposable or otherwise approved
+environment. Results describe the tested configuration, not a security
+certification.
 """
 
 from __future__ import annotations
@@ -80,6 +89,12 @@ def main() -> int:
     report = {"fingerprint": fp, "fields": fields, "records": [r.to_dict() for r in records]}
     out = state_dir / "diagnostics-report.json"
     out.write_text(json.dumps(report, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    print(
+        "WARNING: diagnostics run a real agent without orchestrator policy gating; "
+        "net-allow egress is host-wide and tool permissions are not enforced. "
+        "Use a disposable environment.",
+        file=sys.stderr,
+    )
     print(json.dumps(report, indent=2, sort_keys=True))
     return 0
 

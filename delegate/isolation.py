@@ -20,6 +20,7 @@ import subprocess
 import os
 import shutil
 import tempfile
+import time
 import uuid
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -54,6 +55,22 @@ _FORBIDDEN_ENV_PARTS = (
 CANARY_SENTINEL_NAME = "delegate_host_tmp_sentinel"
 
 
+def isolation_fingerprint_fields(envelope: "IsolationEnvelope") -> dict[str, str]:
+    """Fingerprint fields derived from the EFFECTIVE envelope, never caller-declared.
+
+    ``isolation_backend`` and ``isolation_policy`` describe the envelope that will
+    actually supervise the worker. ``tmpfs-private`` reflects the namespace profile's
+    unconditional private tmpfs over /tmp (WRAPPER_BODY); it is part of the backend's
+    fixed configuration, not a per-instance option. Any other backend has no verified
+    profile, so its policy is recorded as unknown rather than invented.
+    """
+    profile = "tmpfs-private" if envelope.backend == "namespace" else "profile-unknown"
+    return {
+        "isolation_backend": envelope.backend,
+        "isolation_policy": f"net-{envelope.network};{profile}",
+    }
+
+
 @dataclass
 class Verification:
     isolation_id: str
@@ -62,6 +79,9 @@ class Verification:
     network: str = "deny"
     canaries: dict[str, str] = field(default_factory=dict)
     error: Optional[str] = None
+    timestamp: str = field(
+        default_factory=lambda: time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+    )
 
     @property
     def verified(self) -> bool:
@@ -75,6 +95,7 @@ class Verification:
             "state": self.state,
             "canaries": self.canaries,
             "error": self.error,
+            "timestamp": self.timestamp,
         }
 
 

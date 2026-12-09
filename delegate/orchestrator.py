@@ -1,16 +1,21 @@
 """Phase 5 — delegation MVP orchestrator (C-001, C-003, C-004).
 
 Bounded, user-authored stage DAG. Candidate selection is manual-pin-first with a
-transparent deterministic fallback; every dispatch passes the deterministic policy
-service and runs inside a VERIFIED isolation instance. Worker output is untrusted:
-terminal states come from adjudication, and acceptance/rejection is an explicit
-human decision recorded here. No LLM selector exists in the MVP.
+transparent deterministic fallback. Every dispatch follows one trust chain:
+canonical fingerprint → C-004 worktree provisioning → verification of a fresh
+isolation instance → registration of instance-bound security evidence → policy
+authorization → worker spawn. Policy consumes the actual verification result and
+registered evidence; no assumed or caller-supplied VERIFIED state exists. Worker
+output is untrusted: terminal states come from adjudication, and acceptance/
+rejection is an explicit human decision recorded here. No LLM selector exists in
+the MVP.
 """
 
 from __future__ import annotations
 
 import threading
 import time
+import uuid
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -20,12 +25,13 @@ import platform
 
 from .adapters import AgentAdapter
 from .audit import AuditLog
-from .diagnostics import EvidenceRegistry
+from .diagnostics import EvidenceRegistry, verify_and_register
 from .events import Outcome, PolicyDenied, SpawnRequest
 from .fingerprint import canonical_fingerprint
-from .isolation import IsolationEnvelope
+from .isolation import IsolationEnvelope, isolation_fingerprint_fields
 from .policy import PolicyService
 from .supervisor import TerminalOutcome, WorkerSupervisor
+from .workspace import Workspace, WorkspaceProvisioner, validate_stage_id
 
 TERMINAL_STATES = (
     "accepted", "rejected", "blocked", "failed", "partial", "cancelled", "timed_out",
@@ -54,6 +60,7 @@ class Stage:
     required_artifacts: list[str] = field(default_factory=list)
     validation: Optional[Callable[[], str]] = None
     deadline_s: int = 300
+    repo_root: Optional[Path] = None
 
 
 @dataclass
@@ -69,6 +76,8 @@ class StageResult:
     evidence: list[str] = field(default_factory=list)
     decision_reason: Optional[str] = None
     skipped_reason: Optional[str] = None
+    workspace: Optional[str] = None
+    workspace_branch: Optional[str] = None
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -83,6 +92,8 @@ class StageResult:
             "evidence": self.evidence,
             "decision_reason": self.decision_reason,
             "skipped_reason": self.skipped_reason,
+            "workspace": self.workspace,
+            "workspace_branch": self.workspace_branch,
         }
 
 
@@ -114,9 +125,15 @@ def order_stages(stages: list[Stage]) -> list[Stage]:
     return ordered
 
 
-def fingerprint_for(
-    adapter: AgentAdapter, isolation_policy: str = "net-deny;tmpfs-private"
-) -> str:
+def fingerprint_for(adapter: AgentAdapter, envelope: IsolationEnvelope) -> str:
+    """Canonical fingerprint of the effective execution configuration.
+
+    Isolation fields derive from the actual envelope, never from caller-declared
+    strings. ``unknown`` marks fields that are genuinely not observed (agent binary
+    digest, resolved model, effort, loaded extensions) or not enforced by DeleGATE
+    (permission policy is delegated to the external envelope and the CLI's own
+    defaults, which are not inspected here).
+    """
     caps = adapter.capabilities
     return canonical_fingerprint(
         {
@@ -127,20 +144,23 @@ def fingerprint_for(
             "model_resolved": "unknown",
             "effort": "unknown",
             "invocation_mode": "headless",
-            "permission_policy": "external-envelope",
-            "isolation_backend": "namespace",
-            "isolation_policy": isolation_policy,
+            "permission_policy": "unknown",
+            **isolation_fingerprint_fields(envelope),
             "runtime_version": platform.python_version(),
             "os": platform.system(),
             "kernel": platform.release(),
-            "extensions_loaded": [],
+            "extensions_loaded": "unknown",
             "auth_method_class": "none",
         }
     )
 
 
 class DelegationOrchestrator:
-    """Coordinates a bounded stage DAG through policy, isolation, and supervision."""
+    """Coordinates a bounded stage DAG through policy, isolation, and supervision.
+
+    Policy slots are released exactly once via a finally-guarded lifecycle whenever
+    evaluation acquired one; pre-authorization failures never acquire a slot.
+    """
 
     def __init__(
         self,
@@ -150,6 +170,8 @@ class DelegationOrchestrator:
         envelope: IsolationEnvelope,
         supervisor: WorkerSupervisor,
         registry: EvidenceRegistry,
+        repo_root: Optional[Path] = None,
+        provisioner: Optional[WorkspaceProvisioner] = None,
     ):
         self.state_dir = Path(state_dir)
         self.audit = audit
@@ -157,6 +179,8 @@ class DelegationOrchestrator:
         self.envelope = envelope
         self.supervisor = supervisor
         self.registry = registry
+        self.repo_root = Path(repo_root) if repo_root is not None else None
+        self.provisioner = provisioner or WorkspaceProvisioner(self.state_dir)
         self.results: dict[str, StageResult] = {}
         self._lock = threading.Lock()
 
@@ -174,61 +198,150 @@ class DelegationOrchestrator:
                 return agent_id, f"rule:first-available:{agent_id}"
         return None, "rule:no-available-candidate"
 
+    def _release_workspace_safe(self, repo_root: Path, workspace: Workspace) -> None:
+        try:
+            self.provisioner.release(repo_root, workspace)
+        except Exception as exc:
+            self.audit.emit(
+                "workspace_release_failed", workspace.owner,
+                {
+                    "error_type": type(exc).__name__,
+                    "error": self.audit.redact(str(exc))[:200],
+                },
+            )
+
     def run_stage(
         self,
         stage: Stage,
         adapters: dict[str, AgentAdapter],
-        isolation_policy: str = "net-deny;tmpfs-private",
     ) -> StageResult:
-        attempt = f"{stage.id}-{time.strftime('%Y%m%dT%H%M%S', time.gmtime())}"
-        agent_id, selection = self.select_candidate(stage, adapters)
-        if agent_id is None:
-            return StageResult(
-                stage=stage.id, attempt=attempt, agent=None, selection=selection,
-                fingerprint="none", isolation_id=None, state="blocked",
-                skipped_reason=selection,
-            )
-        adapter = adapters[agent_id]
-        fp = fingerprint_for(adapter, isolation_policy)
-
         try:
-            self.policy.evaluate_dispatch(
-                attempt=attempt,
-                fingerprint=fp,
-                isolation_state="VERIFIED",
-                deadline_s=stage.deadline_s,
-                wants_network=False,
-                security_evidence_fresh=self.registry.security_evidence_fresh(fp),
-            )
-        except PolicyDenied as exc:
-            self.audit.emit("policy_denied", attempt, {"reason_code": exc.reason_code})
+            validate_stage_id(stage.id)
+        except ValueError as exc:
             return StageResult(
-                stage=stage.id, attempt=attempt, agent=agent_id, selection=selection,
-                fingerprint=fp, isolation_id=None, state="blocked",
-                skipped_reason=f"policy:{exc.reason_code}",
+                stage=stage.id, attempt="n/a", agent=None, selection="invalid-stage-id",
+                fingerprint="none", isolation_id=None, state="blocked",
+                skipped_reason=f"invalid_stage_id:{exc}",
             )
+        attempt = f"{stage.id}-{time.strftime('%Y%m%dT%H%M%S', time.gmtime())}-{uuid.uuid4().hex}"
+        acquired = False
+        workspace: Optional[Workspace] = None
+        repo_root = stage.repo_root or self.repo_root
+        agent_id: Optional[str] = None
+        selection = "n/a"
+        fp = "none"
+        ver = None
+        outcome: Optional[TerminalOutcome] = None
+        try:
+            agent_id, selection = self.select_candidate(stage, adapters)
+            if agent_id is None:
+                return StageResult(
+                    stage=stage.id, attempt=attempt, agent=None, selection=selection,
+                    fingerprint="none", isolation_id=None, state="blocked",
+                    skipped_reason=selection,
+                )
+            adapter = adapters[agent_id]
+            fp = fingerprint_for(adapter, self.envelope)
 
-        ver = self.envelope.verified_instance()
-        self.supervisor.envelope = self.envelope
-        workspace = self.state_dir / "workspaces" / stage.id / attempt
-        workspace.mkdir(parents=True, exist_ok=True)
-        home = self.state_dir / "homes" / stage.id / attempt
-        home.mkdir(parents=True, exist_ok=True)
+            if repo_root is None:
+                return StageResult(
+                    stage=stage.id, attempt=attempt, agent=agent_id, selection=selection,
+                    fingerprint=fp, isolation_id=None, state="blocked",
+                    skipped_reason="workspace:no_repo_root_configured",
+                )
+            try:
+                workspace = self.provisioner.provision(Path(repo_root), attempt)
+            except Exception as exc:
+                self.audit.emit(
+                    "workspace_provisioning_failed", attempt,
+                    {
+                        "stage": stage.id,
+                        "error_type": type(exc).__name__,
+                        "error": self.audit.redact(str(exc))[:200],
+                    },
+                )
+                return StageResult(
+                    stage=stage.id, attempt=attempt, agent=agent_id, selection=selection,
+                    fingerprint=fp, isolation_id=None, state="blocked",
+                    skipped_reason="workspace_provision_failed",
+                )
 
-        request: SpawnRequest = adapter.build_spawn(
-            attempt=attempt, cwd=str(workspace),
-            task={"prompt": stage.prompt}, deadline_s=stage.deadline_s,
-        )
-        request.isolation_id = ver.isolation_id
-        outcome: TerminalOutcome = self.supervisor.run(
-            request,
-            validation=stage.validation,
-            required_artifacts=stage.required_artifacts,
-            event_mapper=getattr(adapter, "map_line", None)
-            if hasattr(adapter, "map_line") else None,
-            home_dir=str(home),
-        )
-        self.policy.release(attempt)
+            ver, evidence, err = verify_and_register(self.envelope, self.registry, fp)
+            if err is not None:
+                self._release_workspace_safe(Path(repo_root), workspace)
+                self.audit.emit("dispatch_blocked", attempt, {"reason": err})
+                return StageResult(
+                    stage=stage.id, attempt=attempt, agent=agent_id, selection=selection,
+                    fingerprint=fp, isolation_id=ver.isolation_id, state="blocked",
+                    skipped_reason=err,
+                )
+
+            try:
+                self.policy.evaluate_dispatch(
+                    attempt=attempt,
+                    fingerprint=fp,
+                    verification=ver,
+                    evidence=evidence,
+                    deadline_s=stage.deadline_s,
+                    wants_network=False,
+                )
+            except PolicyDenied as exc:
+                self._release_workspace_safe(Path(repo_root), workspace)
+                self.audit.emit("policy_denied", attempt, {"reason_code": exc.reason_code})
+                return StageResult(
+                    stage=stage.id, attempt=attempt, agent=agent_id, selection=selection,
+                    fingerprint=fp, isolation_id=ver.isolation_id, state="blocked",
+                    skipped_reason=f"policy:{exc.reason_code}",
+                )
+            acquired = True
+
+            home = self.state_dir / "homes" / stage.id / attempt
+            home.mkdir(parents=True, exist_ok=True)
+            request: SpawnRequest = adapter.build_spawn(
+                attempt=attempt, cwd=str(workspace.worktree),
+                task={"prompt": stage.prompt}, deadline_s=stage.deadline_s,
+            )
+            request.isolation_id = ver.isolation_id
+            self.supervisor.envelope = self.envelope
+            outcome: TerminalOutcome = self.supervisor.run(
+                request,
+                validation=stage.validation,
+                required_artifacts=stage.required_artifacts,
+                event_mapper=getattr(adapter, "map_line", None)
+                if hasattr(adapter, "map_line") else None,
+                home_dir=str(home),
+            )
+        except Exception as exc:
+            self.audit.emit(
+                "stage_failed", attempt,
+                {
+                    "stage": stage.id,
+                    "error_type": type(exc).__name__,
+                    "error": self.audit.redact(str(exc))[:200],
+                },
+            )
+            return StageResult(
+                stage=stage.id, attempt=attempt,
+                agent=agent_id, selection=selection, fingerprint=fp,
+                isolation_id=ver.isolation_id if ver is not None else None,
+                state="failed",
+                skipped_reason=f"exception:{type(exc).__name__}",
+            )
+        finally:
+            if acquired:
+                try:
+                    self.policy.release(attempt)
+                except Exception as exc:
+                    self.audit.emit(
+                        "policy_release_failed", attempt,
+                        {
+                            "error_type": type(exc).__name__,
+                            "error": self.audit.redact(str(exc))[:200],
+                        },
+                    )
+
+        if outcome is None:
+            raise AssertionError("stage execution ended without a terminal outcome")
         with self._lock:
             self.audit.emit("stage_terminal", attempt, outcome.to_dict())
         return StageResult(
@@ -241,19 +354,24 @@ class DelegationOrchestrator:
             state=OUTCOME_TO_STATE[outcome.outcome],
             exit_code=outcome.exit_code,
             evidence=outcome.evidence,
+            workspace=str(workspace.worktree),
+            workspace_branch=workspace.branch,
         )
 
     def run_plan(
         self,
         stages: list[Stage],
         adapters: dict[str, AgentAdapter],
-        isolation_policy: str = "net-deny;tmpfs-private",
         max_parallel: int = 2,
     ) -> dict[str, StageResult]:
         """Execute the DAG. A stage whose dependencies did not succeed is blocked.
 
         Independent stages run concurrently, bounded by ``max_parallel``; results
-        are merged under a lock so workers never share mutable state.
+        are merged under a lock so workers never share mutable state. An ordinary
+        exception in one stage becomes a terminal failed result for that stage only;
+        independent stages still run, and dependents of failed stages are blocked
+        with an explicit reason. Process-level signals (KeyboardInterrupt,
+        SystemExit) are never converted into stage results.
         """
         ordered = order_stages(stages)
         pending = {s.id: s for s in ordered}
@@ -283,7 +401,7 @@ class DelegationOrchestrator:
 
             with ThreadPoolExecutor(max_workers=max_parallel) as pool:
                 futures = {
-                    pool.submit(self.run_stage, stage, adapters, isolation_policy): stage
+                    pool.submit(self.run_stage, stage, adapters): stage
                     for stage in ready
                 }
                 for future, stage in futures.items():
@@ -295,22 +413,54 @@ class DelegationOrchestrator:
             self.results.update(results)
         return results
 
-    def decide(self, stage_id: str, accept: bool, reason: str) -> StageResult:
-        """Explicit human decision; recorded, never inferred from exit codes."""
+    def decide(
+        self,
+        stage_id: str,
+        accept: bool,
+        reason: str,
+        attempt: str,
+        workspace: Optional[str] = None,
+    ) -> StageResult:
+        """Explicit human decision, bound to the exact recorded attempt.
+
+        Decidable states are ``succeeded`` and ``partial``; ``accepted`` and
+        ``rejected`` are terminal and can never be overwritten. The caller must
+        pass the attempt id of the recorded result; a workspace path, when given,
+        must match the recorded one. Invalid decisions mutate nothing and leave
+        no decision audit event.
+        """
         result = self.results.get(stage_id)
         if result is None:
             raise KeyError(f"no result recorded for stage {stage_id!r}")
-        if accept:
-            if result.state not in ("succeeded", "partial"):
-                raise ValueError(
-                    f"cannot accept stage {stage_id!r} in state {result.state!r}"
-                )
-            result.state = "accepted"
-        else:
-            result.state = "rejected"
+        if attempt != result.attempt:
+            raise ValueError(
+                f"decision attempt {attempt!r} does not match recorded attempt "
+                f"{result.attempt!r} for stage {stage_id!r}"
+            )
+        if workspace is not None and workspace != result.workspace:
+            raise ValueError(
+                f"decision workspace {workspace!r} does not match recorded "
+                f"workspace {result.workspace!r} for stage {stage_id!r}"
+            )
+        if result.state in ("accepted", "rejected"):
+            raise ValueError(
+                f"stage {stage_id!r} already has a terminal decision "
+                f"({result.state!r}); decisions are immutable"
+            )
+        if result.state not in ("succeeded", "partial"):
+            raise ValueError(
+                f"cannot decide stage {stage_id!r} in state {result.state!r}"
+            )
+        result.state = "accepted" if accept else "rejected"
         result.decision_reason = reason
         self.audit.emit(
             "human_decision", result.attempt,
-            {"stage": stage_id, "accepted": accept, "reason": reason},
+            {
+                "stage": stage_id,
+                "accepted": accept,
+                "reason": reason,
+                "workspace": result.workspace,
+                "workspace_branch": result.workspace_branch,
+            },
         )
         return result

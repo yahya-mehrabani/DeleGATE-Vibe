@@ -12,14 +12,15 @@ from __future__ import annotations
 import json
 import statistics
 import time
+import uuid
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable, Optional
 
 from .adapters import AgentAdapter
 from .audit import AuditLog
-from .diagnostics import EvidenceRegistry
-from .events import SpawnRequest
+from .diagnostics import EvidenceRegistry, verify_and_register
+from .events import PolicyDenied, SpawnRequest
 from .isolation import IsolationEnvelope
 from .orchestrator import fingerprint_for
 from .policy import PolicyService
@@ -121,7 +122,13 @@ def artifact_equals(name: str, expected: str) -> Callable[[Path], tuple[bool, st
 
 
 class BenchmarkRunner:
-    """Runs candidate x task x trial dispatches under policy + verified isolation."""
+    """Runs candidate x task x trial dispatches under policy + verified isolation.
+
+    Each trial follows the same trust chain as orchestrator dispatch: verification
+    of a fresh isolation instance, registration of instance-bound evidence, then
+    policy authorization before any worker spawn. Policy slots are released exactly
+    once via a finally-guarded lifecycle on every exit path.
+    """
 
     def __init__(
         self,
@@ -130,52 +137,99 @@ class BenchmarkRunner:
         envelope: IsolationEnvelope,
         registry: EvidenceRegistry,
         suite_version: str = "bench-v1",
+        policy: Optional[PolicyService] = None,
     ):
         self.state_dir = Path(state_dir)
         self.audit = audit
         self.envelope = envelope
         self.registry = registry
         self.suite_version = suite_version
-        self.policy = PolicyService(max_workers=4, network_permitted=True)
+        self.policy = policy or PolicyService(max_workers=4, network_permitted=True)
 
     def _run_one(
         self, agent_id: str, adapter: AgentAdapter, task: BenchmarkTask, trial: int
     ) -> TrialRecord:
-        attempt = f"bench-{agent_id}-{task.id}-t{trial}-{time.strftime('%H%M%S')}"
-        fp = fingerprint_for(adapter, "net-allow;tmpfs-private")
-        self.policy.evaluate_dispatch(
-            attempt=attempt,
-            fingerprint=fp,
-            isolation_state="VERIFIED",
-            deadline_s=task.deadline_s,
-            wants_network=True,
-            security_evidence_fresh=self.registry.security_evidence_fresh(fp),
-        )
-        ver = self.envelope.verified_instance()
+        attempt = f"bench-{agent_id}-{task.id}-t{trial}-{time.strftime('%H%M%S')}-{uuid.uuid4().hex}"
+        fp = fingerprint_for(adapter, self.envelope)
         workspace = self.state_dir / "bench" / agent_id / task.id / f"t{trial}"
         workspace.mkdir(parents=True, exist_ok=True)
         home = self.state_dir / "bench-homes" / agent_id / task.id / f"t{trial}"
         home.mkdir(parents=True, exist_ok=True)
-        request: SpawnRequest = adapter.build_spawn(
-            attempt=attempt, cwd=str(workspace),
-            task={"prompt": task.prompt}, deadline_s=task.deadline_s,
-        )
-        request.isolation_id = ver.isolation_id
-        supervisor = WorkerSupervisor(self.envelope, self.audit, self.state_dir, grace_s=2.0)
 
-        def validate() -> str:
-            ok, detail = task.checker(workspace)
-            return "pass" if ok else detail
+        ver, evidence, err = verify_and_register(self.envelope, self.registry, fp)
+        if err is not None:
+            self.audit.emit("benchmark_dispatch_blocked", attempt, {"reason": err})
+            return TrialRecord(
+                agent=agent_id, task=task.id, trial=trial, outcome="blocked",
+                exit_code=None, duration_s=0.0, fingerprint=fp, passed=False,
+                checker_detail=err, truncated=False, parse_error_count=0,
+            )
 
-        outcome: TerminalOutcome = supervisor.run(
-            request,
-            validation=validate,
-            event_mapper=getattr(adapter, "map_line", None)
-            if hasattr(adapter, "map_line") else None,
-            home_dir=str(home),
-        )
+        acquired = False
+        try:
+            self.policy.evaluate_dispatch(
+                attempt=attempt,
+                fingerprint=fp,
+                verification=ver,
+                evidence=evidence,
+                deadline_s=task.deadline_s,
+                wants_network=True,
+            )
+            acquired = True
+            request: SpawnRequest = adapter.build_spawn(
+                attempt=attempt, cwd=str(workspace),
+                task={"prompt": task.prompt}, deadline_s=task.deadline_s,
+            )
+            request.isolation_id = ver.isolation_id
+            supervisor = WorkerSupervisor(self.envelope, self.audit, self.state_dir, grace_s=2.0)
+
+            def validate() -> str:
+                ok, detail = task.checker(workspace)
+                return "pass" if ok else detail
+
+            outcome: TerminalOutcome = supervisor.run(
+                request,
+                validation=validate,
+                event_mapper=getattr(adapter, "map_line", None)
+                if hasattr(adapter, "map_line") else None,
+                home_dir=str(home),
+            )
+        except PolicyDenied as exc:
+            self.audit.emit("policy_denied", attempt, {"reason_code": exc.reason_code})
+            return TrialRecord(
+                agent=agent_id, task=task.id, trial=trial, outcome="blocked",
+                exit_code=None, duration_s=0.0, fingerprint=fp, passed=False,
+                checker_detail=f"policy:{exc.reason_code}", truncated=False,
+                parse_error_count=0,
+            )
+        except Exception as exc:
+            self.audit.emit(
+                "benchmark_trial_failed", attempt,
+                {
+                    "error_type": type(exc).__name__,
+                    "error": self.audit.redact(str(exc))[:200],
+                },
+            )
+            return TrialRecord(
+                agent=agent_id, task=task.id, trial=trial, outcome="failed",
+                exit_code=None, duration_s=0.0, fingerprint=fp, passed=False,
+                checker_detail=f"dispatch_error:{type(exc).__name__}", truncated=False,
+                parse_error_count=0,
+            )
+        finally:
+            if acquired:
+                try:
+                    self.policy.release(attempt)
+                except Exception as exc:
+                    self.audit.emit(
+                        "policy_release_failed", attempt,
+                        {
+                            "error_type": type(exc).__name__,
+                            "error": self.audit.redact(str(exc))[:200],
+                        },
+                    )
+
         ok, detail = task.checker(workspace)
-        self.policy.release(attempt)
         return TrialRecord(
             agent=agent_id,
             task=task.id,
@@ -198,7 +252,9 @@ class BenchmarkRunner:
         require_fresh_security_evidence: bool = True,
     ) -> BenchmarkReport:
         """Candidates without fresh security evidence for their fingerprint are
-        excluded with a recorded note, never silently skipped."""
+        excluded with a recorded note, never silently skipped. This pre-filter is
+        fail-closed only and never authorizes: every trial is still dispatched
+        through the full verification, instance-bound-evidence, and policy chain."""
         report = BenchmarkReport(
             suite_version=self.suite_version, trials_per_task=trials_per_task,
             notes=[
@@ -208,7 +264,7 @@ class BenchmarkRunner:
             ],
         )
         for agent_id, adapter in adapters.items():
-            fp = fingerprint_for(adapter, "net-allow;tmpfs-private")
+            fp = fingerprint_for(adapter, self.envelope)
             if require_fresh_security_evidence and not self.registry.security_evidence_fresh(fp):
                 report.notes.append(
                     f"{agent_id}: excluded — no fresh security evidence for {fp}"

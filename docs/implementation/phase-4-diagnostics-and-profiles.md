@@ -85,3 +85,22 @@ deadline/cancel), audited, and reproducible from the recorded procedure strings.
 - Real-agent diagnostics executed end-to-end in verified isolation: **done for opencode**.
 - Remaining for full pass: probe additional agent families when installed and
   policy/ToS-permitted (claude/codex/agy/copilot — not installed; see assumptions B-1).
+
+## Execution boundary and security posture (v1.1, 2026-12-08)
+
+Diagnostics is a separate execution path from orchestrator dispatch. Explicitly:
+
+1. Probes may execute a **real agent** (OpenCode) through `WorkerSupervisor`.
+2. Probes do **not** pass through the orchestrator's `PolicyService`: no dispatch
+   budget, no evidence-gated authorization, no C-003 guarantees apply here.
+3. Probes use the **network-allow** profile: egress is **host-wide**, not
+   destination-scoped.
+4. The filesystem outside the private `/tmp` mount is **not confined**.
+5. OpenCode tool/MCP/plugin permission enforcement is **not** provided by DeleGATE;
+   CLI defaults are permissive and unmodified.
+6. Diagnostics must remain an explicit, operator-initiated operation in a disposable
+   or otherwise approved environment; `scripts/run_diagnostics.py` prints a warning
+   to stderr to that effect.
+7. Evidence records produced here describe the tested configuration only. They are
+   not a general security certification, and they must not be attributed the
+   orchestrator's dispatch guarantees.

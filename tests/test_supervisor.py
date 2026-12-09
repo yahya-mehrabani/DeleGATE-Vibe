@@ -192,6 +192,7 @@ def test_e2e_policy_gate_workspace_mock_worker(
     supervisor, envelope, audit, repo, tmp_path, state
 ):
     """Minimal Phase 3 journey: workspace -> policy -> spawn -> adjudicate -> release."""
+    from delegate.diagnostics import security_evidence_from_verification
     from delegate.fingerprint import canonical_fingerprint
     from delegate.policy import PolicyService
     from delegate.workspace import WorkspaceProvisioner
@@ -208,12 +209,13 @@ def test_e2e_policy_gate_workspace_mock_worker(
     })
     policy = PolicyService(max_workers=2)
     ver = envelope.verified_instance()
+    evidence = security_evidence_from_verification(fingerprint, ver)
     decision = policy.evaluate_dispatch(
         attempt="e2e-1",
         fingerprint=fingerprint,
-        isolation_state=ver.state,
+        verification=ver,
+        evidence=evidence,
         deadline_s=60,
-        security_evidence_fresh=True,
     )
     assert decision.allow
     adapter = MockAgentAdapter(mode="success")

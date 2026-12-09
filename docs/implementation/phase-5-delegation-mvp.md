@@ -19,18 +19,28 @@
   dependencies, and cycles.
 - `DelegationOrchestrator.select_candidate()` — pin wins; otherwise first available
   candidate in the user-supplied order; every result records its selection reason.
-- `DelegationOrchestrator.run_stage()` — deterministic pre-dispatch policy check
-  (`PolicyService.evaluate_dispatch`; stale/missing security evidence → `blocked` with
-  `policy:E_STALE_SECURITY_EVIDENCE`), verified isolation instance, per-attempt workspace
-  and home under the persistent state dir, supervised run, policy slot release, audited
-  terminal record.
+- `DelegationOrchestrator.run_stage()` — one trust chain per dispatch, in order: canonical
+  configuration fingerprint, per-attempt worktree provisioned through the C-004
+  `WorkspaceProvisioner` (no plain-directory fallback; no repo configured → `blocked`),
+  verification of a fresh isolation instance, registration of instance-bound security
+  evidence (registry write failure → fail-closed `blocked`), then policy authorization
+  (`PolicyService.evaluate_dispatch` consumes the actual `Verification` and the registered
+  `EvidenceRecord`; no caller-supplied `VERIFIED` constant exists), supervised run, and a
+  finally-guarded exactly-once policy slot release on every exit path. Pre-authorization
+  failures release the partially provisioned worktree through the provisioner's safe API
+  and never consume a slot; a worktree that backed a run is retained for human review.
 - `DelegationOrchestrator.run_plan()` — DAG execution; independent stages run concurrently
   (bounded `max_parallel`, thread pool; each stage gets its own workspace, home, and
   isolation instance — no shared mutable state); a stage whose dependencies did not
-  succeed is `blocked` with the precise reason.
+  succeed is `blocked` with the precise reason. An ordinary exception from one stage
+  becomes a truthful terminal `failed` result (redacted `stage_failed` audit event); it
+  never aborts independent stages, and dependents of the failed stage are `blocked`.
+  `KeyboardInterrupt`/`SystemExit` are not converted into stage results.
 - `DelegationOrchestrator.decide()` — explicit human acceptance/rejection with recorded
-  reason; acceptance of a non-`succeeded`/`partial` stage raises; every decision is
-  audit-logged as `human_decision`.
+  reason, bound to the exact recorded attempt id (mismatched attempt or workspace
+  raises without mutating anything or writing an audit event); only `succeeded` and
+  `partial` stages are decidable; `accepted`/`rejected` are terminal and immutable;
+  every valid decision is audit-logged as `human_decision` with the workspace identity.
 
 Terminal states map from the C-002 outcomes: `succeeded`, `failed`, `blocked`, `partial`,
 `cancelled`, `timed_out`, `unknown` — plus the human-decided `accepted` / `rejected`.
@@ -41,13 +51,20 @@ and/or artifact evidence.
 
 - topological ordering, cycle rejection, unknown-dependency rejection.
 - pin precedence and transparent rule fallback (including "no registered adapter").
-- single-worker end-to-end: policy gate → verified isolation → dispatch → artifact check →
-  `succeeded` → human `accepted` with reason.
+- single-worker end-to-end: worktree provisioning → verification → instance-bound evidence
+  registration → policy gate → dispatch → artifact check → `succeeded` → human `accepted`
+  with reason.
 - upstream failure (validation fails) blocks the downstream stage with reason.
-- policy refusal on stale security evidence blocks dispatch (fail-closed).
-- two same-agent workers in parallel: distinct attempts AND distinct isolation instances.
+- unverifiable isolation (FAILED instance) blocks dispatch before policy, with no slot
+  consumed; a missing repo root blocks instead of creating a plain directory.
+- two same-agent workers in parallel: distinct attempts, distinct worktrees/branches, AND
+  distinct isolation instances.
 - human rejection recorded in the audit log; decisions on unknown stages rejected.
 - policy denial raises `PolicyDenied` (exception-backed gate).
+
+Trust-chain, slot-lifecycle, and workspace-provisioning regressions live in
+`tests/test_trust_chain.py`, `tests/test_orchestration_lifecycle.py`, and
+`tests/test_workspace_integration.py`.
 
 ## Multi-agent behavior notes
 
