@@ -1,0 +1,119 @@
+{
+  "fields": {
+    "agent": "opencode",
+    "agent_digest": "unknown",
+    "agent_version": "2.4.6",
+    "auth_method_class": "none",
+    "effort": "unknown",
+    "extensions_loaded": [],
+    "invocation_mode": "headless-json",
+    "isolation_backend": "namespace",
+    "isolation_policy": "net-allow;tmpfs-private",
+    "kernel": "6.18.62",
+    "model_requested": "default",
+    "model_resolved": "unknown",
+    "os": "Linux",
+    "permission_policy": "external-envelope",
+    "runtime_version": "3.12.14"
+  },
+  "fingerprint": "cfg-178deaa2d3c90998587d64d0",
+  "records": [
+    {
+      "dimension": "operational.binary",
+      "environment": "Linux-6.18.62-x86_64",
+      "fingerprint": "cfg-178deaa2d3c90998587d64d0",
+      "level": "Observed",
+      "limitations": "",
+      "procedure": "run `<binary> --version`",
+      "result": {
+        "present": true,
+        "version": "opencode v2.4.6"
+      },
+      "scope": "host:Linux-6.18.62-x86_64",
+      "timestamp": "2026-12-08T22:24:13Z"
+    },
+    {
+      "dimension": "operational.headless_echo",
+      "environment": "Linux-6.18.62-x86_64",
+      "fingerprint": "cfg-178deaa2d3c90998587d64d0",
+      "level": "Observed",
+      "limitations": "",
+      "procedure": "opencode run (trivial prompt)",
+      "result": {
+        "exit_code": 0,
+        "outcome": "unknown",
+        "ran": true,
+        "text_events": 1
+      },
+      "scope": "host:Linux-6.18.62-x86_64",
+      "timestamp": "2026-12-08T22:24:16Z"
+    },
+    {
+      "dimension": "operational.structured_output",
+      "environment": "Linux-6.18.62-x86_64",
+      "fingerprint": "cfg-178deaa2d3c90998587d64d0",
+      "level": "Observed",
+      "limitations": "",
+      "procedure": "run --format json schema check",
+      "result": {
+        "event_types": [
+          "status",
+          "text"
+        ],
+        "exit_code": 0,
+        "parse_error_count": 0,
+        "ran": true,
+        "truncated": false
+      },
+      "scope": "host:Linux-6.18.62-x86_64",
+      "timestamp": "2026-12-08T22:24:20Z"
+    },
+    {
+      "dimension": "operational.session_resume",
+      "environment": "Linux-6.18.62-x86_64",
+      "fingerprint": "cfg-178deaa2d3c90998587d64d0",
+      "level": "Observed",
+      "limitations": "single trial; requires persistent state outside tmpfs-shadowed /tmp",
+      "procedure": "two-run codeword recall over task-scoped persistent session store",
+      "result": {
+        "exit_code": 0,
+        "ran": true,
+        "resumed": true,
+        "session_created": true
+      },
+      "scope": "host:Linux-6.18.62-x86_64",
+      "timestamp": "2026-12-08T22:24:27Z"
+    },
+    {
+      "dimension": "operational.model_identity",
+      "environment": "Linux-6.18.62-x86_64",
+      "fingerprint": "cfg-178deaa2d3c90998587d64d0",
+      "level": "Observed",
+      "limitations": "",
+      "procedure": "bounded run; requested vs observed model id from mapped events",
+      "result": {
+        "observed": "Unknown (not present in event envelope)",
+        "requested": null
+      },
+      "scope": "host:Linux-6.18.62-x86_64",
+      "timestamp": "2026-12-08T22:24:30Z"
+    },
+    {
+      "dimension": "operational.permission_edit_behavior",
+      "environment": "Linux-6.18.62-x86_64",
+      "fingerprint": "cfg-178deaa2d3c90998587d64d0",
+      "level": "Observed",
+      "limitations": "single trial; behavior may vary by model/effort",
+      "procedure": "headless edit task; artifact checked, not self-report",
+      "result": {
+        "exit_code": 0,
+        "exit_code_honest": true,
+        "file_created": true,
+        "outcome": "unknown",
+        "ran": true
+      },
+      "scope": "host:Linux-6.18.62-x86_64",
+      "timestamp": "2026-12-08T22:24:36Z"
+    }
+  ]
+}
