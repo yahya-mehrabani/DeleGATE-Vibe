@@ -1,0 +1,2027 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ASHENLIGHT</title>
+<style>
+:root { color-scheme: dark; }
+* { box-sizing: border-box; }
+html, body { width: 100%; height: 100%; margin: 0; overflow: hidden; background: #080b14; }
+body { display: flex; align-items: center; justify-content: center; font-family: monospace; }
+#game-shell { line-height: 0; box-shadow: 0 0 0 1px #302b46, 0 0 40px #080b14; }
+canvas { display: block; background: #101522; image-rendering: pixelated; image-rendering: crisp-edges; outline: none; }
+noscript { color: #f3e6c8; font: 16px monospace; }
+</style>
+</head>
+<body>
+<div id="game-shell"><canvas id="game" width="384" height="216" tabindex="0" aria-label="ASHENLIGHT, a pixel-art platformer"></canvas></div>
+<noscript>ASHENLIGHT needs JavaScript enabled.</noscript>
+<script>
+'use strict';
+
+const canvas = document.getElementById('game');
+const ctx = canvas.getContext('2d', { alpha: false });
+const VIEW_W = 384;
+const VIEW_H = 216;
+const TILE = 16;
+const SAVE_KEY = 'ashenlight-save-v1';
+const C = {
+  deep: '#10131F',
+  night: '#1B2338',
+  purple: '#302B46',
+  forest: '#3F6B4F',
+  moss: '#78A35A',
+  amber: '#F2C14E',
+  cream: '#F4E6C8',
+  red: '#B84A4A',
+  ink: '#080B14',
+  moon: '#C5D1DF',
+  pale: '#FFF4D6',
+  steel: '#52647A',
+  steelLight: '#8B9AAA',
+  soil: '#4A3540',
+  soilLight: '#6B4A4A',
+  sky: '#28344F',
+  water: '#3B6F82'
+};
+
+ctx.imageSmoothingEnabled = false;
+
+const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
+const lerp = (a, b, amount) => a + (b - a) * amount;
+const approach = (value, target, amount) => value < target ? Math.min(value + amount, target) : Math.max(value - amount, target);
+const mod = (value, divisor) => ((value % divisor) + divisor) % divisor;
+const overlaps = (a, b) => a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y;
+const distance = (ax, ay, bx, by) => Math.hypot(ax - bx, ay - by);
+
+function hash(value, seed = 0) {
+  const numeric = Math.sin(value * 127.1 + seed * 311.7) * 43758.5453;
+  return numeric - Math.floor(numeric);
+}
+
+function px(g, x, y, w, h, color) {
+  g.fillStyle = color;
+  g.fillRect(Math.round(x), Math.round(y), Math.max(1, Math.round(w)), Math.max(1, Math.round(h)));
+}
+
+function frameRect(g, x, y, w, h, color) {
+  px(g, x, y, w, 1, color);
+  px(g, x, y + h - 1, w, 1, color);
+  px(g, x, y, 1, h, color);
+  px(g, x + w - 1, y, 1, h, color);
+}
+
+function pixelCircle(g, cx, cy, radius, color) {
+  const r = Math.max(1, Math.round(radius));
+  g.fillStyle = color;
+  for (let y = -r; y <= r; y += 2) {
+    const half = Math.floor(Math.sqrt(Math.max(0, r * r - y * y)));
+    g.fillRect(Math.round(cx - half), Math.round(cy + y), half * 2 + 1, 2);
+  }
+}
+
+function glow(g, x, y, radius, color, strength = 0.16) {
+  g.save();
+  const rings = Math.max(2, Math.floor(radius / 6));
+  for (let i = 0; i < rings; i++) {
+    const r = Math.max(2, Math.round(radius * (1 - i / rings)));
+    g.globalAlpha = strength * (i + 1) / rings;
+    pixelCircle(g, x, y, r, color);
+  }
+  g.restore();
+}
+
+const PIXEL_FONT = {
+  A: [0x0E, 0x11, 0x11, 0x1F, 0x11, 0x11, 0x11],
+  B: [0x1E, 0x11, 0x11, 0x1E, 0x11, 0x11, 0x1E],
+  C: [0x0E, 0x11, 0x10, 0x10, 0x10, 0x11, 0x0E],
+  D: [0x1E, 0x11, 0x11, 0x11, 0x11, 0x11, 0x1E],
+  E: [0x1F, 0x10, 0x10, 0x1E, 0x10, 0x10, 0x1F],
+  F: [0x1F, 0x10, 0x10, 0x1E, 0x10, 0x10, 0x10],
+  G: [0x0E, 0x11, 0x10, 0x17, 0x11, 0x11, 0x0F],
+  H: [0x11, 0x11, 0x11, 0x1F, 0x11, 0x11, 0x11],
+  I: [0x0E, 0x04, 0x04, 0x04, 0x04, 0x04, 0x0E],
+  J: [0x07, 0x02, 0x02, 0x02, 0x12, 0x12, 0x0C],
+  K: [0x11, 0x12, 0x14, 0x18, 0x14, 0x12, 0x11],
+  L: [0x10, 0x10, 0x10, 0x10, 0x10, 0x10, 0x1F],
+  M: [0x11, 0x1B, 0x15, 0x15, 0x11, 0x11, 0x11],
+  N: [0x11, 0x19, 0x15, 0x13, 0x11, 0x11, 0x11],
+  O: [0x0E, 0x11, 0x11, 0x11, 0x11, 0x11, 0x0E],
+  P: [0x1E, 0x11, 0x11, 0x1E, 0x10, 0x10, 0x10],
+  Q: [0x0E, 0x11, 0x11, 0x11, 0x15, 0x12, 0x0D],
+  R: [0x1E, 0x11, 0x11, 0x1E, 0x14, 0x12, 0x11],
+  S: [0x0F, 0x10, 0x10, 0x0E, 0x01, 0x01, 0x1E],
+  T: [0x1F, 0x04, 0x04, 0x04, 0x04, 0x04, 0x04],
+  U: [0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x0E],
+  V: [0x11, 0x11, 0x11, 0x11, 0x11, 0x0A, 0x04],
+  W: [0x11, 0x11, 0x11, 0x15, 0x15, 0x15, 0x0A],
+  X: [0x11, 0x11, 0x0A, 0x04, 0x0A, 0x11, 0x11],
+  Y: [0x11, 0x11, 0x0A, 0x04, 0x04, 0x04, 0x04],
+  Z: [0x1F, 0x01, 0x02, 0x04, 0x08, 0x10, 0x1F],
+  0: [0x0E, 0x11, 0x13, 0x15, 0x19, 0x11, 0x0E],
+  1: [0x04, 0x0C, 0x04, 0x04, 0x04, 0x04, 0x0E],
+  2: [0x0E, 0x11, 0x01, 0x02, 0x04, 0x08, 0x1F],
+  3: [0x1F, 0x02, 0x04, 0x02, 0x01, 0x11, 0x0E],
+  4: [0x02, 0x06, 0x0A, 0x12, 0x1F, 0x02, 0x02],
+  5: [0x1F, 0x10, 0x1E, 0x01, 0x01, 0x11, 0x0E],
+  6: [0x06, 0x08, 0x10, 0x1E, 0x11, 0x11, 0x0E],
+  7: [0x1F, 0x01, 0x02, 0x04, 0x08, 0x08, 0x08],
+  8: [0x0E, 0x11, 0x11, 0x0E, 0x11, 0x11, 0x0E],
+  9: [0x0E, 0x11, 0x11, 0x0F, 0x01, 0x02, 0x0C],
+  ' ': [0, 0, 0, 0, 0, 0, 0],
+  '.': [0, 0, 0, 0, 0, 0x0C, 0x0C],
+  ',': [0, 0, 0, 0, 0x0C, 0x04, 0x08],
+  ':': [0, 0x0C, 0x0C, 0, 0x0C, 0x0C, 0],
+  '/': [0x01, 0x01, 0x02, 0x04, 0x08, 0x10, 0x10],
+  '-': [0, 0, 0, 0x1F, 0, 0, 0],
+  '—': [0, 0, 0, 0x1F, 0, 0, 0],
+  '·': [0, 0, 0, 0x04, 0, 0, 0],
+  '?': [0x0E, 0x11, 0x01, 0x02, 0x04, 0, 0x04],
+  '!': [0x04, 0x04, 0x04, 0x04, 0x04, 0, 0x04],
+  "'": [0x04, 0x04, 0x08, 0, 0, 0, 0],
+  '+': [0, 0x04, 0x04, 0x1F, 0x04, 0x04, 0]
+};
+
+function label(g, value, x, y, size = 8, color = C.cream, align = 'center') {
+  const text = String(value).toUpperCase();
+  const scale = Math.max(1, Math.floor(size / 7));
+  const width = Math.max(0, text.length * 6 * scale - scale);
+  let startX = align === 'left' ? x : align === 'right' ? x - width : x - width / 2;
+  const startY = y - 3.5 * scale;
+  g.save();
+  g.fillStyle = color;
+  for (const character of text) {
+    const glyph = PIXEL_FONT[character] || PIXEL_FONT['?'];
+    for (let row = 0; row < 7; row++) {
+      for (let column = 0; column < 5; column++) {
+        if (glyph[row] & (1 << (4 - column))) {
+          g.fillRect(Math.round(startX + column * scale), Math.round(startY + row * scale), scale, scale);
+        }
+      }
+    }
+    startX += 6 * scale;
+  }
+  g.restore();
+}
+
+function spriteFromRows(rows, palette) {
+  const sprite = document.createElement('canvas');
+  sprite.width = rows[0].length;
+  sprite.height = rows.length;
+  const g = sprite.getContext('2d');
+  g.imageSmoothingEnabled = false;
+  for (let y = 0; y < rows.length; y++) {
+    for (let x = 0; x < rows[y].length; x++) {
+      const color = palette[rows[y][x]];
+      if (color) {
+        g.fillStyle = color;
+        g.fillRect(x, y, 1, 1);
+      }
+    }
+  }
+  return sprite;
+}
+
+function drawSprite(g, sprite, x, y, flip = false, alpha = 1) {
+  if (!sprite) return;
+  g.save();
+  g.imageSmoothingEnabled = false;
+  g.globalAlpha = alpha;
+  const dx = Math.round(x);
+  const dy = Math.round(y);
+  if (flip) {
+    g.translate(dx + sprite.width, dy);
+    g.scale(-1, 1);
+    g.drawImage(sprite, 0, 0);
+  } else {
+    g.drawImage(sprite, dx, dy);
+  }
+  g.restore();
+}
+
+function paint(rows, x, y, w, h, value) {
+  for (let yy = y; yy < y + h; yy++) {
+    for (let xx = x; xx < x + w; xx++) {
+      if (rows[yy] && xx >= 0 && xx < rows[yy].length) rows[yy][xx] = value;
+    }
+  }
+}
+
+function clearPixels(rows, x, y, w, h) {
+  paint(rows, x, y, w, h, '.');
+}
+
+function stamp(rows, x, y, source) {
+  for (let yy = 0; yy < source.length; yy++) {
+    for (let xx = 0; xx < source[yy].length; xx++) {
+      if (source[yy][xx] !== '.' && rows[y + yy] && x + xx >= 0 && x + xx < rows[y + yy].length) {
+        rows[y + yy][x + xx] = source[yy][xx];
+      }
+    }
+  }
+}
+
+function pixelSprite(width, height, palette, draw) {
+  const rows = Array.from({ length: height }, () => Array(width).fill('.'));
+  draw(rows);
+  return spriteFromRows(rows.map(row => row.join('')), palette);
+}
+
+const PLAYER_PALETTE = { K: C.ink, P: C.purple, D: C.night, S: C.steel, L: C.steelLight, W: C.cream, G: C.amber, O: C.red, M: C.moss };
+const PLAYER_BASE = [
+  '......KKKK......',
+  '.....KSSSSK.....',
+  '....KSLLLLSK....',
+  '....KSLWWLSK....',
+  '....KSSSSSSK....',
+  '...KKPPPPPPKK...',
+  '..KPPSSSSSSPPK..',
+  '..KPSSLLLLSSPK..',
+  '..KPSLLLLLLSPK..',
+  '..KPPSSSSSSPPK..',
+  '...KPPPPPPPPK...',
+  '...KPPGGGGPPK...',
+  '...KPPPPPPPPK...',
+  '..KPPPPPPPPPPK..',
+  '..KPPKPPPPKPPK..',
+  '..KPPK.KK.KPPK..',
+  '...KK..KK..KK...',
+  '...KSSK.KKSSK...',
+  '...KSSK.KKSSK...',
+  '...KLLK.KKLLK...',
+  '..KKLLKKKKLLKK..',
+  '..KSSSSKKSSSSK..',
+  '..KKKKKKKKKKKK..',
+  '................'
+];
+const LANTERN_ROWS = [
+  '..K..',
+  '.KGK.',
+  'KGGGK',
+  'KGWGK',
+  'KGWGK',
+  'KGGGK',
+  '.KKK.',
+  '.....'
+];
+
+function playerFrame(state, frame) {
+  if (state === 'death') {
+    return pixelSprite(16, 24, PLAYER_PALETTE, rows => {
+      const shift = frame - 1;
+      paint(rows, 2 + shift, 17, 12, 3, 'K');
+      paint(rows, 3 + shift, 16, 10, 3, 'P');
+      paint(rows, 4 + shift, 15, 8, 2, 'S');
+      paint(rows, 5 + shift, 14, 6, 2, 'L');
+      paint(rows, 3 + shift, 20, 4, 2, 'S');
+      paint(rows, 10 + shift, 20, 4, 2, 'S');
+      stamp(rows, 11 + shift, 14, LANTERN_ROWS);
+    });
+  }
+  const rows = PLAYER_BASE.map(row => row.split(''));
+  const moving = state === 'walk' || state === 'run';
+  const airborne = state === 'jump' || state === 'fall';
+  if (moving || airborne || state === 'land') {
+    clearPixels(rows, 2, 17, 12, 6);
+    if (airborne) {
+      paint(rows, 3, 18, 3, 3, 'K');
+      paint(rows, 10, 18, 3, 3, 'K');
+      paint(rows, 3, 19, 2, 2, 'S');
+      paint(rows, 11, 19, 2, 2, 'S');
+      paint(rows, 2, 21, 4, 2, 'K');
+      paint(rows, 10, 21, 4, 2, 'K');
+    } else if (state === 'land') {
+      paint(rows, 2, 18, 4, 3, 'K');
+      paint(rows, 10, 18, 4, 3, 'K');
+      paint(rows, 2, 21, 5, 2, 'S');
+      paint(rows, 9, 21, 5, 2, 'S');
+    } else {
+      const stride = state === 'run' ? 2 : 1;
+      const phase = frame % 2 ? stride : -stride;
+      paint(rows, 3 + phase, 17, 3, 4, 'K');
+      paint(rows, 3 + phase, 18, 2, 3, 'S');
+      paint(rows, 2 + phase, 21, 4, 2, 'K');
+      paint(rows, 10 - phase, 17, 3, 4, 'K');
+      paint(rows, 11 - phase, 18, 2, 3, 'S');
+      paint(rows, 10 - phase, 21, 4, 2, 'K');
+    }
+  }
+  if (state === 'run') paint(rows, 1, 12 + frame % 3, 3, 2, 'P');
+  if (state === 'hurt') {
+    paint(rows, 5, 3, 6, 2, 'O');
+    paint(rows, 2, 10, 3, 2, 'O');
+  }
+  const lanternY = state === 'interact' || state === 'attack' ? 6 : airborne ? 8 : 10;
+  stamp(rows, 11, lanternY, LANTERN_ROWS);
+  const palette = state === 'hurt' ? { ...PLAYER_PALETTE, W: C.red, L: C.red } : PLAYER_PALETTE;
+  return spriteFromRows(rows.map(row => row.join('')), palette);
+}
+
+const PLAYER_ATLAS = {};
+Object.entries({ idle: 4, walk: 6, run: 6, jump: 2, fall: 2, land: 2, interact: 2, attack: 2, hurt: 2, death: 4 }).forEach(([state, count]) => {
+  PLAYER_ATLAS[state] = Array.from({ length: count }, (_, frame) => playerFrame(state, frame));
+});
+
+const ICON_PALETTE = { K: C.ink, S: C.steel, L: C.steelLight, G: C.amber, W: C.cream, O: C.red, P: C.purple, N: C.night };
+const LANTERN_ICON_ON = spriteFromRows([
+  '..LLLL..',
+  '.L....L.',
+  '.LLLLLL.',
+  'KGGGGGGK',
+  'KGWWWWGK',
+  'KGWGGWGK',
+  'KGGGGGGK',
+  '.KGGGGK.',
+  '..KKKK..',
+  '...PP...',
+  '........'
+], ICON_PALETTE);
+const LANTERN_ICON_OFF = spriteFromRows([
+  '..SSSS..',
+  '.S....S.',
+  '.SSSSSS.',
+  'KNNNNNNK',
+  'KNNPPNNK',
+  'KNNPPNNK',
+  'KNNNNNNK',
+  '.KNNNNK.',
+  '..KKKK..',
+  '...PP...',
+  '........'
+], ICON_PALETTE);
+const SHARD_ICON = pixelSprite(6, 11, ICON_PALETTE, rows => {
+  paint(rows, 2, 0, 2, 1, 'W');
+  paint(rows, 1, 1, 4, 2, 'G');
+  paint(rows, 0, 3, 6, 3, 'G');
+  paint(rows, 1, 6, 4, 2, 'O');
+  paint(rows, 2, 8, 2, 2, 'G');
+  paint(rows, 2, 2, 1, 3, 'W');
+});
+const RELIC_ICON_ON = pixelSprite(12, 12, ICON_PALETTE, rows => {
+  paint(rows, 5, 0, 2, 12, 'G');
+  paint(rows, 0, 5, 12, 2, 'G');
+  paint(rows, 3, 3, 6, 6, 'K');
+  paint(rows, 4, 4, 4, 4, 'G');
+  paint(rows, 5, 5, 2, 2, 'W');
+});
+const RELIC_ICON_OFF = pixelSprite(12, 12, ICON_PALETTE, rows => {
+  paint(rows, 5, 0, 2, 12, 'P');
+  paint(rows, 0, 5, 12, 2, 'P');
+  paint(rows, 3, 3, 6, 6, 'K');
+  paint(rows, 4, 4, 4, 4, 'N');
+  paint(rows, 5, 5, 2, 2, 'P');
+});
+
+function formatTime(seconds) {
+  const total = Math.max(0, Math.floor(seconds));
+  return `${String(Math.floor(total / 60)).padStart(2, '0')}:${String(total % 60).padStart(2, '0')}`;
+}
+
+class InputManager {
+  constructor(game) {
+    this.game = game;
+    this.keys = new Set();
+    this.pressed = new Set();
+    this.released = new Set();
+    this.attach();
+  }
+
+  attach() {
+    const blocked = new Set(['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Space', 'KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyE', 'KeyR', 'ShiftLeft', 'ShiftRight', 'Escape', 'Enter']);
+    window.addEventListener('keydown', event => {
+      if (blocked.has(event.code)) event.preventDefault();
+      if (!this.keys.has(event.code)) this.pressed.add(event.code);
+      this.keys.add(event.code);
+      this.game.audio.ensure();
+      this.game.handleKey(event.code);
+    });
+    window.addEventListener('keyup', event => {
+      if (blocked.has(event.code)) event.preventDefault();
+      this.keys.delete(event.code);
+      this.released.add(event.code);
+    });
+    canvas.addEventListener('pointermove', event => {
+      const point = this.pointerPosition(event);
+      this.game.pointerMove(point.x, point.y);
+    });
+    canvas.addEventListener('pointerdown', event => {
+      event.preventDefault();
+      canvas.focus();
+      this.game.audio.ensure();
+      const point = this.pointerPosition(event);
+      this.game.pointerDown(point.x, point.y);
+    });
+    canvas.addEventListener('contextmenu', event => event.preventDefault());
+    window.addEventListener('blur', () => {
+      this.clear();
+      this.game.autoPause();
+    });
+  }
+
+  pointerPosition(event) {
+    const bounds = canvas.getBoundingClientRect();
+    return {
+      x: (event.clientX - bounds.left) * VIEW_W / bounds.width,
+      y: (event.clientY - bounds.top) * VIEW_H / bounds.height
+    };
+  }
+
+  down(...codes) {
+    return codes.some(code => this.keys.has(code));
+  }
+
+  wasPressed(...codes) {
+    return codes.some(code => this.pressed.has(code));
+  }
+
+  wasReleased(...codes) {
+    return codes.some(code => this.released.has(code));
+  }
+
+  clear() {
+    this.keys.clear();
+    this.pressed.clear();
+    this.released.clear();
+  }
+
+  endFrame() {
+    this.pressed.clear();
+    this.released.clear();
+  }
+}
+
+class AudioManager {
+  constructor() {
+    this.context = null;
+    this.muted = false;
+    try {
+      this.muted = localStorage.getItem('ashenlight-muted') === 'true';
+    } catch (error) {
+      this.muted = false;
+    }
+  }
+
+  ensure() {
+    if (!this.context) {
+      const AudioContext = window.AudioContext || window.webkitAudioContext;
+      if (!AudioContext) return;
+      this.context = new AudioContext();
+    }
+    if (this.context.state === 'suspended') this.context.resume().catch(() => {});
+  }
+
+  tone(frequency, duration, type = 'square', volume = 0.035, slide = 0) {
+    if (this.muted || !this.context) return;
+    const now = this.context.currentTime;
+    const oscillator = this.context.createOscillator();
+    const gain = this.context.createGain();
+    oscillator.type = type;
+    oscillator.frequency.setValueAtTime(frequency, now);
+    if (slide) oscillator.frequency.exponentialRampToValueAtTime(Math.max(30, frequency + slide), now + duration);
+    gain.gain.setValueAtTime(volume, now);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + duration);
+    oscillator.connect(gain);
+    gain.connect(this.context.destination);
+    oscillator.start(now);
+    oscillator.stop(now + duration);
+  }
+
+  jump() { this.tone(190, 0.12, 'square', 0.035, 150); }
+  land() { this.tone(90, 0.08, 'triangle', 0.025, -25); }
+  collect() { this.tone(520, 0.1, 'square', 0.03, 240); }
+  damage() { this.tone(130, 0.22, 'sawtooth', 0.04, -70); }
+  checkpoint() { this.tone(330, 0.35, 'triangle', 0.04, 330); }
+  switch() { this.tone(220, 0.18, 'square', 0.035, 110); }
+  click() { this.tone(260, 0.05, 'square', 0.02, 40); }
+  victory() {
+    this.tone(262, 0.35, 'triangle', 0.04, 130);
+    setTimeout(() => this.tone(392, 0.45, 'triangle', 0.035, 130), 140);
+    setTimeout(() => this.tone(523, 0.6, 'triangle', 0.035, 130), 290);
+  }
+
+  toggle() {
+    this.muted = !this.muted;
+    try { localStorage.setItem('ashenlight-muted', String(this.muted)); } catch (error) {}
+    if (!this.muted) this.click();
+  }
+}
+
+class ParticleSystem {
+  constructor() {
+    this.items = [];
+  }
+
+  emit(x, y, count, options = {}) {
+    const colors = options.colors || [C.amber, C.cream];
+    const speed = options.speed || 35;
+    const life = options.life || 0.55;
+    const gravity = options.gravity === undefined ? 90 : options.gravity;
+    const size = options.size || 1;
+    for (let i = 0; i < count; i++) {
+      const angle = Math.random() * Math.PI * 2;
+      const velocity = speed * (0.35 + Math.random() * 0.65);
+      this.items.push({
+        x, y,
+        vx: Math.cos(angle) * velocity,
+        vy: Math.sin(angle) * velocity - (options.lift || 0),
+        life: life * (0.65 + Math.random() * 0.35),
+        maxLife: life,
+        color: colors[i % colors.length],
+        size: size + (i % 2),
+        gravity
+      });
+    }
+  }
+
+  update(dt) {
+    for (const particle of this.items) {
+      particle.life -= dt;
+      particle.vy += particle.gravity * dt;
+      particle.x += particle.vx * dt;
+      particle.y += particle.vy * dt;
+    }
+    this.items = this.items.filter(particle => particle.life > 0);
+  }
+
+  draw(g) {
+    g.save();
+    for (const particle of this.items) {
+      g.globalAlpha = clamp(particle.life / particle.maxLife, 0, 1);
+      px(g, particle.x, particle.y, particle.size, particle.size, particle.color);
+    }
+    g.restore();
+  }
+}
+
+class LightingSystem {
+  constructor() {
+    this.canvas = document.createElement('canvas');
+    this.canvas.width = VIEW_W;
+    this.canvas.height = VIEW_H;
+    this.context = this.canvas.getContext('2d');
+    this.context.imageSmoothingEnabled = false;
+  }
+
+  cut(x, y, radius) {
+    const g = this.context;
+    g.globalCompositeOperation = 'destination-out';
+    for (let r = radius; r > 2; r -= 6) {
+      g.globalAlpha = r > radius * 0.55 ? 0.18 : 0.42;
+      pixelCircle(g, x, y, r, '#000000');
+    }
+    g.globalAlpha = 1;
+  }
+
+  apply(g, game) {
+    const light = this.context;
+    const cameraX = game.camera.x;
+    const cameraY = game.camera.y;
+    light.globalCompositeOperation = 'source-over';
+    light.globalAlpha = 1;
+    light.clearRect(0, 0, VIEW_W, VIEW_H);
+    light.fillStyle = 'rgba(5, 8, 18, 0.44)';
+    light.fillRect(0, 0, VIEW_W, VIEW_H);
+    const lights = [];
+    const player = game.player;
+    lights.push({ x: player.x + player.w / 2 + player.direction * 7 - cameraX, y: player.y + 9 - cameraY, r: 62 });
+    for (const shard of game.level.shards) {
+      if (!shard.collected && Math.abs(shard.x - cameraX - VIEW_W / 2) < VIEW_W && Math.abs(shard.y - cameraY - VIEW_H / 2) < VIEW_H) {
+        lights.push({ x: shard.x - cameraX, y: shard.y - cameraY, r: 14 });
+      }
+    }
+    if (!game.level.relic.collected) lights.push({ x: game.level.relic.x - cameraX, y: game.level.relic.y - cameraY, r: 22 });
+    if (game.level.checkpoint.active) lights.push({ x: game.level.checkpoint.x - cameraX, y: game.level.checkpoint.y - 18 - cameraY, r: 28 });
+    if (game.level.switch.active) lights.push({ x: game.level.switch.x - cameraX, y: game.level.switch.y - 10 - cameraY, r: 20 });
+    if (game.level.gate.open) lights.push({ x: game.level.gate.x + 16 - cameraX, y: game.level.gate.y + 48 - cameraY, r: 28 });
+    for (const item of lights) this.cut(item.x, item.y, item.r);
+    light.globalCompositeOperation = 'source-over';
+    light.globalAlpha = 1;
+    g.drawImage(this.canvas, 0, 0);
+    g.save();
+    for (const item of lights) glow(g, item.x, item.y, item.r * 0.45, C.amber, 0.04);
+    g.restore();
+  }
+}
+
+class Camera {
+  constructor(level) {
+    this.level = level;
+    this.x = 0;
+    this.y = clamp(level.height - VIEW_H, 0, level.height - VIEW_H);
+  }
+
+  update(dt, player) {
+    const targetX = clamp(player.x + player.w / 2 - VIEW_W / 2 + player.direction * 18, 0, this.level.width - VIEW_W);
+    const targetY = clamp(player.centerY - VIEW_H * 0.58, 0, this.level.height - VIEW_H);
+    this.x = Math.round(lerp(this.x, targetX, Math.min(1, dt * 7)));
+    this.y = Math.round(lerp(this.y, targetY, Math.min(1, dt * 7)));
+    this.x = clamp(this.x, 0, this.level.width - VIEW_W);
+    this.y = clamp(this.y, 0, this.level.height - VIEW_H);
+  }
+}
+
+function drawAdventurer(g, centerX, bottomY, direction, state, frame, time, alpha = 1) {
+  const frames = PLAYER_ATLAS[state] || PLAYER_ATLAS.idle;
+  const sprite = frames[frame % frames.length];
+  px(g, centerX - 6, bottomY - 1, 12, 2, 'rgba(8, 11, 20, 0.35)');
+  drawSprite(g, sprite, centerX - 8, bottomY - 24, direction < 0, alpha);
+}
+
+function drawLanternIcon(g, x, y, lit = true, scale = 1) {
+  drawSprite(g, lit ? LANTERN_ICON_ON : LANTERN_ICON_OFF, x, y);
+}
+
+function drawShardIcon(g, x, y, scale = 1) {
+  drawSprite(g, SHARD_ICON, x, y);
+}
+
+function drawRelicIcon(g, x, y, active = true) {
+  drawSprite(g, active ? RELIC_ICON_ON : RELIC_ICON_OFF, x, y);
+}
+
+const ENEMY_PALETTE = { K: C.ink, P: C.purple, N: C.night, S: C.steel, L: C.steelLight, W: C.pale, R: C.red, G: C.amber, M: C.moss };
+
+function shadowFrame(frame, mode = 'move') {
+  return pixelSprite(20, 16, ENEMY_PALETTE, rows => {
+    const bob = mode === 'move' ? frame % 2 : 0;
+    const y = 2 + bob;
+    paint(rows, 6, y, 8, 2, 'K');
+    paint(rows, 4, y + 2, 12, 4, 'K');
+    paint(rows, 5, y + 2, 10, 3, mode === 'hurt' ? 'R' : 'P');
+    paint(rows, 7, y + 1, 6, 2, 'N');
+    paint(rows, 3, y + 4, 3, 3, 'K');
+    paint(rows, 14, y + 3, 3, 3, 'K');
+    paint(rows, 5, y + 5, 2, 2, mode === 'hurt' ? 'R' : 'W');
+    paint(rows, 13, y + 5, 2, 2, mode === 'hurt' ? 'R' : 'W');
+    paint(rows, 6, y + 6, 2, 2, 'K');
+    paint(rows, 12, y + 6, 2, 2, 'K');
+    const tendril = frame % 2;
+    paint(rows, 4 + tendril, y + 8, 3, 4, 'K');
+    paint(rows, 9, y + 8, 3, 5 - tendril, 'K');
+    paint(rows, 14 - tendril, y + 8, 3, 4, 'K');
+    paint(rows, 2 + tendril, y + 11, 4, 2, 'P');
+    paint(rows, 14, y + 12, 4, 2, 'P');
+    if (mode === 'death') {
+      clearPixels(rows, 0, 0, 20, 16);
+      paint(rows, 3, 11, 14, 3, 'K');
+      paint(rows, 5, 9, 10, 3, 'P');
+      paint(rows, 6, 10, 2, 1, 'R');
+      paint(rows, 12, 10, 2, 1, 'R');
+    }
+  });
+}
+
+function crawlerFrame(frame, mode = 'move') {
+  return pixelSprite(14, 10, ENEMY_PALETTE, rows => {
+    if (mode === 'death') {
+      paint(rows, 2, 7, 10, 2, 'K');
+      paint(rows, 4, 6, 6, 2, 'P');
+      paint(rows, 5, 7, 1, 1, 'R');
+      paint(rows, 8, 7, 1, 1, 'R');
+      return;
+    }
+    paint(rows, 3, 2, 8, 2, 'K');
+    paint(rows, 2, 3, 10, 4, 'K');
+    paint(rows, 3, 3, 8, 3, mode === 'hurt' ? 'R' : 'P');
+    paint(rows, 4, 2, 6, 1, 'M');
+    paint(rows, 4, 4, 2, 2, 'R');
+    paint(rows, 8, 4, 2, 2, 'R');
+    paint(rows, 1, 5, 3, 2, 'K');
+    paint(rows, 10, 5, 3, 2, 'K');
+    const step = frame % 2;
+    paint(rows, 2 + step, 7, 3, 2 + step, 'K');
+    paint(rows, 9 - step, 7, 3, 3 - step, 'K');
+    paint(rows, 0, 6, 2, 2, 'P');
+    paint(rows, 12, 6, 2, 2, 'P');
+  });
+}
+
+function enemyAnimation(type) {
+  const make = frame => type === 'shadow' ? shadowFrame(frame) : crawlerFrame(frame);
+  const move = Array.from({ length: 4 }, (_, frame) => make(frame));
+  const hurt = Array.from({ length: 2 }, (_, frame) => type === 'shadow' ? shadowFrame(frame, 'hurt') : crawlerFrame(frame, 'hurt'));
+  const death = Array.from({ length: 4 }, (_, frame) => type === 'shadow' ? shadowFrame(frame, 'death') : crawlerFrame(frame, 'death'));
+  return { idle: move.slice(0, 2), move, hurt, death };
+}
+
+const ENEMY_ATLAS = { shadow: enemyAnimation('shadow'), crawler: enemyAnimation('crawler') };
+
+class Enemy {
+  constructor(type, x, y, minX, maxX) {
+    this.type = type;
+    this.x = x;
+    this.y = y;
+    this.minX = minX;
+    this.maxX = maxX;
+    this.baseY = y;
+    this.w = type === 'shadow' ? 20 : 14;
+    this.h = type === 'shadow' ? 16 : 10;
+    this.dir = 1;
+    this.anim = hash(x, y) * 4;
+  }
+
+  update(dt, game) {
+    this.anim += dt;
+    const player = game.player;
+    if (this.type === 'shadow') {
+      const dx = player.x + player.w / 2 - (this.x + this.w / 2);
+      const dy = player.y + player.h / 2 - (this.y + this.h / 2);
+      if (Math.abs(dx) < 110 && Math.abs(dy) < 85) {
+        this.x += Math.sign(dx) * 28 * dt;
+        this.y += clamp(dy, -1, 1) * 14 * dt;
+      } else {
+        this.x += this.dir * 17 * dt;
+        this.y = this.baseY + Math.sin(this.anim * 2) * 5;
+        if (this.x < this.minX || this.x + this.w > this.maxX) {
+          this.dir *= -1;
+          this.x = clamp(this.x, this.minX, this.maxX - this.w);
+        }
+      }
+      this.x = clamp(this.x, this.minX, this.maxX - this.w);
+      this.y = clamp(this.y, 72, 194);
+    } else {
+      this.x += this.dir * 23 * dt;
+      const ahead = this.dir > 0 ? this.x + this.w + 2 : this.x - 2;
+      const foot = this.y + this.h + 2;
+      if (this.x < this.minX || this.x + this.w > this.maxX || !game.level.solidAt(ahead, foot)) {
+        this.dir *= -1;
+        this.x = clamp(this.x, this.minX, this.maxX - this.w);
+      }
+    }
+    if (overlaps(this, player)) game.damagePlayer(this.x + this.w / 2);
+  }
+
+  draw(g) {
+    const animations = ENEMY_ATLAS[this.type];
+    const state = this.visualState || 'move';
+    const frames = animations[state] || animations.move;
+    const frame = Math.floor(this.anim * 7) % frames.length;
+    const bob = this.type === 'shadow' ? Math.round(Math.sin(this.anim * 3)) : 0;
+    drawSprite(g, frames[frame], this.x, this.y + bob, this.dir < 0);
+  }
+}
+
+const TILE_PALETTE = { K: C.ink, D: C.soil, O: C.soilLight, S: C.steel, L: C.steelLight, G: C.forest, M: C.moss, B: C.purple, N: C.night, W: C.cream, R: C.red };
+const TILE_SOURCES = {
+  grass: [
+    'GMMGMMGMMGMMGMMG', 'GGGGMGGGGMGGGGMG', 'GGGMGGGGMGGGGMGG', 'GGMGGGGMGGGGMGGG',
+    'DDODDDDDDDDDDDDD', 'DDDDDDDDDDDDDDDD', 'DDDODDDDDDDDDDDD', 'DDDDDDDDDDDDDDDD',
+    'DDDDODDDDDDDDLDD', 'DDDDDDDDDDLDDDDD', 'DDDDDODLDDDDDDDD', 'DDDDLDDDDDDDDDDD',
+    'DLDDDDODDDDDDDDD', 'DDDDDDDDDDDDDDDD', 'DDDDDDDODDDDDDDD', 'DDDDDDDDDDDDDDDD'
+  ],
+  dirt: [
+    'ODDDDDDDDDDDDDDD', 'DDDDDDDDDDDDDDDD', 'DDDDDDDDDDDODDDL', 'DDDDDODDDDDDDDLD',
+    'DDDDDDDDDDDDDLDD', 'DDDDDDDDDDDDLDDD', 'DDDDDDDDDDOLDDDD', 'DDDDODDDDDLDDDDD',
+    'DDDDDDDDDLDDDDDD', 'DDDDDDDDLDDDDDDO', 'DDDDDDDLDODDDDDD', 'DDDODDLDDDDDDDDD',
+    'DDDDDLDDDDDDDDDD', 'DDDDLDDDDDDDDDOD', 'DDDLDDDDODDDDDDD', 'DDODDDDDDDDDDDDD'
+  ],
+  stone: [
+    'KSSSSSSSKSSSSLSS', 'KSSSSSSSKSSSLSSS', 'KSSSSSSSKSSLSSSS', 'KKKKKKKKKKKKKKKK',
+    'SSSSKSSSSLSSKSSS', 'SSSSKSSSLSSSKSSS', 'SSSSKSSLSSSSKSSS', 'KKKKKKKKKKKKKKKK',
+    'KSSSSLSSKSSSSSSS', 'KSSSLSSSKSSSSSSS', 'KSSLSSSSKSSSSSSS', 'KKKKKKKKKKKKKKKK',
+    'SLSSKSSSSSSSKSLS', 'LSSSKSSSSSSSKLSS', 'SSSSKSSSSSSSKSSS', 'KKKKKKKKKKKKKKKK'
+  ],
+  brick: [
+    'KBBBBBBBKBBBBLBB', 'KBBBBBBBKBBBLBBB', 'KBBBBBBBKBBLBBBB', 'KKKKKKKKKKKKKKKK',
+    'BBBBKBBBBLBBKBBB', 'BBBBKBBBLBBBKBBB', 'BBBBKBBLBBBBKBBB', 'KKKKKKKKKKKKKKKK',
+    'KBBBBLBBKBBBBBBB', 'KBBBLBBBKBBBBBBB', 'KBBLBBBBKBBBBBBB', 'KKKKKKKKKKKKKKKK',
+    'BLBBKBBBBBBBKBLB', 'LBBBKBBBBBBBKLBB', 'BBBBKBBBBBBBKBBB', 'KKKKKKKKKKKKKKKK'
+  ],
+  underground: [
+    'SNNNNNNNNNNNNNNN', 'NNNNNNNNNNNNNNNN', 'NNNNNNNSNNNNNNNN', 'NNNNNNNNNNNNNNNN',
+    'NNNNNNNNNNNNNNSM', 'NNSNNNNNNNNNNNMN', 'NNNNNNNNNNNNNMNN', 'NNNNNNNNNSNNMNNN',
+    'NNNNNNNNNNNMNNNN', 'NNNNNNNNNNMNNNNN', 'NNNNSNNNNMNNNNNN', 'NNNNNNNNMNNNNNNN',
+    'NNNNNNNMNNNSNNNN', 'NNNNNNMNNNNNNNNN', 'NNNNNMNNNNNNNNNN', 'NNNNMNSNNNNNNNNN'
+  ]
+};
+const TILE_CACHE = new Map();
+
+function tileSprite(kind, mask, variant) {
+  const variation = Math.floor(variant * 4);
+  const key = `${kind}:${mask}:${variation}`;
+  if (TILE_CACHE.has(key)) return TILE_CACHE.get(key);
+  const rows = TILE_SOURCES[kind].map(row => row.split(''));
+  if (mask & 1) paint(rows, 0, 0, 1, 16, 'K');
+  if (mask & 2) paint(rows, 15, 0, 1, 16, 'K');
+  if ((mask & 4) && kind !== 'grass') paint(rows, 0, 0, 16, 1, 'L');
+  if (mask & 8) paint(rows, 0, 15, 16, 1, 'K');
+  if (variation === 3 && kind === 'grass') {
+    paint(rows, 11, 0, 2, 2, 'W');
+    paint(rows, 10, 2, 4, 1, 'R');
+    paint(rows, 12, 3, 1, 2, 'M');
+  } else if (variation === 2 && kind !== 'grass') {
+    paint(rows, 4, 5, 1, 4, 'K');
+    paint(rows, 5, 8, 3, 1, 'K');
+  }
+  const sprite = spriteFromRows(rows.map(row => row.join('')), TILE_PALETTE);
+  TILE_CACHE.set(key, sprite);
+  return sprite;
+}
+
+const OBJECT_PALETTE = { ...ICON_PALETTE, D: C.soil, M: C.moss, N: C.night };
+const SHARD_SPRITES = Array.from({ length: 4 }, (_, frame) => pixelSprite(9, 12, OBJECT_PALETTE, rows => {
+  const shift = frame % 2;
+  paint(rows, 4, 0, 1, 2, 'W');
+  paint(rows, 3 - shift, 2, 3, 2, 'G');
+  paint(rows, 2, 4, 5, 3, 'G');
+  paint(rows, 3, 7, 3, 2, 'O');
+  paint(rows, 4, 9, 1, 2, 'G');
+  paint(rows, 4, 2, 1, 4, 'W');
+}));
+const RELIC_SPRITES = Array.from({ length: 4 }, (_, frame) => pixelSprite(20, 20, OBJECT_PALETTE, rows => {
+  const pulse = frame % 2;
+  paint(rows, 9, 1, 2, 18, 'G');
+  paint(rows, 1, 9, 18, 2, 'G');
+  paint(rows, 5, 5, 10, 10, 'K');
+  paint(rows, 6 + pulse, 6, 8 - pulse * 2, 8 - pulse * 2, 'G');
+  paint(rows, 8, 8, 4, 4, 'P');
+  paint(rows, 9, 9, 2, 2, 'W');
+}));
+const CHECKPOINT_SPRITES = [false, true].map(active => pixelSprite(28, 36, OBJECT_PALETTE, rows => {
+  paint(rows, 0, 32, 28, 4, 'K');
+  paint(rows, 2, 28, 24, 4, 'P');
+  paint(rows, 3, 6, 5, 22, 'K');
+  paint(rows, 20, 6, 5, 22, 'K');
+  paint(rows, 6, 2, 16, 5, 'P');
+  paint(rows, 8, 7, 12, 21, 'N');
+  paint(rows, 10, 10, 8, 18, active ? 'G' : 'P');
+  paint(rows, 13, 8, 2, 20, active ? 'W' : 'M');
+  paint(rows, 9, 15, 10, 2, active ? 'W' : 'M');
+  paint(rows, 5, 4, 18, 2, 'M');
+}));
+const SWITCH_SPRITES = [false, true].map(active => pixelSprite(16, 16, OBJECT_PALETTE, rows => {
+  paint(rows, 1, 1, 14, 14, 'K');
+  paint(rows, 3, 3, 10, 10, 'P');
+  paint(rows, 5, 5, 6, 6, active ? 'G' : 'N');
+  paint(rows, 7, 6, 2, 5, active ? 'W' : 'M');
+  paint(rows, 5, 8, 6, 2, active ? 'W' : 'M');
+}));
+const GATE_SPRITES = [false, true].map(open => pixelSprite(40, 96, OBJECT_PALETTE, rows => {
+  paint(rows, 0, 8, 40, 88, 'K');
+  paint(rows, 4, 12, 6, 84, 'P');
+  paint(rows, 30, 12, 6, 84, 'P');
+  paint(rows, 8, 4, 24, 10, 'P');
+  paint(rows, 12, 0, 16, 5, 'M');
+  paint(rows, 11, 14, 18, 82, open ? 'G' : 'N');
+  if (open) {
+    paint(rows, 15, 18, 10, 78, 'W');
+    paint(rows, 18, 18, 4, 78, 'G');
+  } else {
+    paint(rows, 18, 30, 4, 26, 'P');
+    paint(rows, 14, 38, 12, 4, 'P');
+    paint(rows, 19, 62, 2, 2, 'R');
+  }
+  paint(rows, 2, 94, 36, 2, 'M');
+}));
+const SPIKE_SPRITE = pixelSprite(16, 8, OBJECT_PALETTE, rows => {
+  paint(rows, 1, 6, 14, 2, 'P');
+  paint(rows, 3, 3, 4, 3, 'L');
+  paint(rows, 4, 1, 2, 3, 'W');
+  paint(rows, 10, 3, 4, 3, 'L');
+  paint(rows, 11, 1, 2, 3, 'W');
+});
+const WISP_SPRITES = Array.from({ length: 4 }, (_, frame) => pixelSprite(12, 12, OBJECT_PALETTE, rows => {
+  const shift = frame % 2;
+  paint(rows, 3, 2, 6, 6, 'K');
+  paint(rows, 4, 3, 4, 4, 'R');
+  paint(rows, 5, 4, 2, 2, 'W');
+  paint(rows, 1 + shift, 5, 3, 2, 'P');
+  paint(rows, 8 - shift, 7, 3, 2, 'P');
+  paint(rows, 4, 8, 2, 3, 'K');
+  paint(rows, 7, 8, 2, 2, 'K');
+}));
+const PLATFORM_CACHE = new Map();
+function platformSprite(width) {
+  if (PLATFORM_CACHE.has(width)) return PLATFORM_CACHE.get(width);
+  const sprite = pixelSprite(width, 13, OBJECT_PALETTE, rows => {
+    paint(rows, 0, 0, width, 8, 'K');
+    paint(rows, 0, 1, width, 2, 'M');
+    paint(rows, 1, 3, width - 2, 4, 'P');
+    for (let x = 4; x < width - 2; x += 8) paint(rows, x, 3, 1, 4, 'K');
+    paint(rows, 3, 8, 3, 5, 'K');
+    paint(rows, width - 6, 8, 3, 5, 'K');
+  });
+  PLATFORM_CACHE.set(width, sprite);
+  return sprite;
+}
+
+class Level {
+  constructor() {
+    this.cols = 180;
+    this.rows = 17;
+    this.width = this.cols * TILE;
+    this.height = this.rows * TILE;
+    this.tiles = Array.from({ length: this.rows }, () => Array(this.cols).fill(0));
+    this.time = 0;
+    this.build();
+  }
+
+  set(x, y, type) {
+    if (x >= 0 && x < this.cols && y >= 0 && y < this.rows) this.tiles[y][x] = type;
+  }
+
+  get(x, y) {
+    if (x < 0 || x >= this.cols || y < 0 || y >= this.rows) return 0;
+    return this.tiles[y][x];
+  }
+
+  solid(x, y) {
+    return this.get(x, y) !== 0;
+  }
+
+  solidAt(pixelX, pixelY) {
+    return this.solid(Math.floor(pixelX / TILE), Math.floor(pixelY / TILE));
+  }
+
+  ground(x1, x2, top = 14) {
+    for (let x = x1; x < x2; x++) {
+      this.set(x, top, 1);
+      for (let y = top + 1; y < this.rows; y++) this.set(x, y, 2);
+    }
+  }
+
+  ledge(x1, x2, row) {
+    for (let x = x1; x < x2; x++) this.set(x, row, 1);
+  }
+
+  build() {
+    this.ground(0, 22);
+    this.ground(26, 45);
+    this.ground(50, 72);
+    this.ground(77, 100);
+    this.ground(106, 128);
+    this.ground(134, 160);
+    this.ground(165, 180);
+    this.ledge(8, 13, 11);
+    this.ledge(29, 34, 11);
+    this.ledge(55, 60, 11);
+    this.ledge(82, 88, 11);
+    this.ledge(108, 114, 10);
+    this.ledge(116, 122, 7);
+    this.ledge(137, 143, 11);
+    this.ledge(153, 158, 11);
+
+    this.spawn = { x: 32, y: 206 };
+    this.checkpoint = { x: 80 * TILE + 8, y: 224, active: false };
+    this.switch = { x: 145 * TILE + 8, y: 224, active: false };
+    this.gate = { x: 171 * TILE, y: 128, w: 32, h: 96, open: false };
+    this.relic = { x: 119 * TILE, y: 92, collected: false };
+    const shardPositions = [
+      [5, 200], [12, 160], [18, 200], [28, 200], [32, 160], [40, 200],
+      [53, 200], [57, 160], [66, 200], [79, 200], [85, 160], [95, 200],
+      [110, 144], [121, 144], [122, 88], [137, 200], [141, 160], [155, 160],
+      [167, 200], [175, 200]
+    ];
+    this.shards = shardPositions.map((position, index) => ({
+      x: position[0] * TILE,
+      y: position[1],
+      collected: false,
+      phase: hash(index, 4) * Math.PI * 2
+    }));
+    this.enemies = [
+      new Enemy('crawler', 31 * TILE, 214, 27 * TILE, 43 * TILE),
+      new Enemy('crawler', 58 * TILE, 214, 52 * TILE, 70 * TILE),
+      new Enemy('crawler', 113 * TILE, 214, 108 * TILE, 126 * TILE),
+      new Enemy('crawler', 143 * TILE, 214, 136 * TILE, 158 * TILE),
+      new Enemy('shadow', 58 * TILE, 145, 52 * TILE, 70 * TILE),
+      new Enemy('shadow', 102 * TILE, 142, 98 * TILE, 108 * TILE),
+      new Enemy('shadow', 150 * TILE, 132, 145 * TILE, 158 * TILE)
+    ];
+    this.hazards = [
+      { type: 'spikes', x: 38 * TILE, y: 218, w: 32, h: 6 },
+      { type: 'spikes', x: 91 * TILE, y: 218, w: 32, h: 6 },
+      { type: 'spikes', x: 151 * TILE, y: 218, w: 16, h: 6 },
+      { type: 'wisp', baseX: 65 * TILE, baseY: 184, x: 65 * TILE, y: 184, w: 10, h: 10, axis: 'y', amplitude: 25, speed: 1.4, phase: 0 },
+      { type: 'wisp', baseX: 130 * TILE, baseY: 176, x: 130 * TILE, y: 176, w: 10, h: 10, axis: 'x', amplitude: 22, speed: 1.1, phase: 2 }
+    ];
+    this.platforms = [
+      { x: 45 * TILE, y: 208, w: 32, h: 8, axis: 'x', min: 45 * TILE, max: 49 * TILE, speed: 0.8, phase: 0, dx: 0, dy: 0 },
+      { x: 73 * TILE, y: 190, w: 32, h: 8, axis: 'y', min: 132, max: 205, speed: 0.7, phase: 1, dx: 0, dy: 0 },
+      { x: 101 * TILE, y: 200, w: 32, h: 8, axis: 'x', min: 100 * TILE, max: 105 * TILE, speed: 0.9, phase: 2, dx: 0, dy: 0 },
+      { x: 129 * TILE, y: 190, w: 32, h: 8, axis: 'y', min: 128, max: 205, speed: 0.75, phase: 3, dx: 0, dy: 0 },
+      { x: 161 * TILE, y: 200, w: 32, h: 8, axis: 'x', min: 160 * TILE, max: 164 * TILE, speed: 1.0, phase: 1, dx: 0, dy: 0 },
+      { x: 123 * TILE, y: 184, w: 24, h: 8, axis: 'y', min: 96, max: 190, speed: 0.55, phase: 0, dx: 0, dy: 0 }
+    ];
+  }
+
+  updatePlatforms(dt) {
+    this.time += dt;
+    for (const platform of this.platforms) {
+      const oldX = platform.x;
+      const oldY = platform.y;
+      const wave = (Math.sin(this.time * platform.speed + platform.phase) + 1) / 2;
+      if (platform.axis === 'x') platform.x = lerp(platform.min, platform.max, wave);
+      else platform.y = lerp(platform.min, platform.max, wave);
+      platform.dx = platform.x - oldX;
+      platform.dy = platform.y - oldY;
+    }
+  }
+
+  updateHazards(dt) {
+    for (const hazard of this.hazards) {
+      if (hazard.type !== 'wisp') continue;
+      const wave = Math.sin(this.time * hazard.speed + hazard.phase) * hazard.amplitude;
+      hazard.x = hazard.baseX + (hazard.axis === 'x' ? wave : 0);
+      hazard.y = hazard.baseY + (hazard.axis === 'y' ? wave : 0);
+    }
+  }
+
+  updateEnemies(dt, game) {
+    for (const enemy of this.enemies) {
+      if (game.state === 'playing') enemy.update(dt, game);
+    }
+  }
+
+  drawTile(g, x, y, type) {
+    const above = this.get(x, y - 1) === 0;
+    const mask = (this.solid(x - 1, y) ? 0 : 1) | (this.solid(x + 1, y) ? 0 : 2) | (above ? 4 : 0) | (this.solid(x, y + 1) ? 0 : 8);
+    const kind = type === 1 ? (above ? 'grass' : 'dirt') : y >= 12 ? 'underground' : hash(x, y) > 0.86 ? 'brick' : 'stone';
+    drawSprite(g, tileSprite(kind, mask, hash(x, y)), x * TILE, y * TILE);
+  }
+
+  drawPlatform(g, platform) {
+    drawSprite(g, platformSprite(platform.w), platform.x, platform.y);
+  }
+
+  drawSpikes(g, hazard) {
+    for (let x = 0; x < hazard.w; x += 16) drawSprite(g, SPIKE_SPRITE, hazard.x + x, hazard.y - 2);
+  }
+
+  drawWisp(g, hazard) {
+    const frame = Math.abs(Math.floor(this.time * 8 + hazard.phase)) % WISP_SPRITES.length;
+    const x = hazard.x + hazard.w / 2;
+    const y = hazard.y + hazard.h / 2;
+    glow(g, x, y, 12, C.red, 0.1);
+    drawSprite(g, WISP_SPRITES[frame], x - 6, y - 6);
+  }
+
+  drawCheckpoint(g) {
+    const active = this.checkpoint.active;
+    drawSprite(g, CHECKPOINT_SPRITES[active ? 1 : 0], this.checkpoint.x - 14, this.checkpoint.y - 36);
+    if (active) glow(g, this.checkpoint.x, this.checkpoint.y - 18, 20, C.amber, 0.13);
+  }
+
+  drawSwitch(g) {
+    drawSprite(g, SWITCH_SPRITES[this.switch.active ? 1 : 0], this.switch.x - 8, this.switch.y - 16);
+  }
+
+  drawGate(g) {
+    drawSprite(g, GATE_SPRITES[this.gate.open ? 1 : 0], this.gate.x - 4, this.gate.y);
+    if (this.gate.open) glow(g, this.gate.x + 16, this.gate.y + 54, 30, C.amber, 0.15);
+  }
+
+  drawShard(g, shard) {
+    if (shard.collected) return;
+    const bob = Math.round(Math.sin(this.time * 3 + shard.phase) * 2);
+    const frame = Math.abs(Math.floor(this.time * 6 + shard.phase)) % SHARD_SPRITES.length;
+    const x = Math.round(shard.x);
+    const y = Math.round(shard.y + bob);
+    glow(g, x, y, 12, C.amber, 0.14);
+    drawSprite(g, SHARD_SPRITES[frame], x - 4, y - 6);
+  }
+
+  drawRelic(g) {
+    const relic = this.relic;
+    if (relic.collected) return;
+    const y = Math.round(relic.y + Math.sin(this.time * 2) * 2);
+    const frame = Math.abs(Math.floor(this.time * 5)) % RELIC_SPRITES.length;
+    glow(g, relic.x, y, 22, C.amber, 0.16);
+    drawSprite(g, RELIC_SPRITES[frame], relic.x - 10, y - 10);
+  }
+
+  draw(g, game) {
+    const start = Math.max(0, Math.floor(game.camera.x / TILE) - 1);
+    const end = Math.min(this.cols, start + Math.ceil(VIEW_W / TILE) + 3);
+    const startY = Math.max(0, Math.floor(game.camera.y / TILE) - 1);
+    const endY = Math.min(this.rows, startY + Math.ceil(VIEW_H / TILE) + 3);
+    for (let y = startY; y < endY; y++) {
+      for (let x = start; x < end; x++) {
+        if (this.tiles[y][x]) this.drawTile(g, x, y, this.tiles[y][x]);
+      }
+    }
+    for (const platform of this.platforms) this.drawPlatform(g, platform);
+    for (const hazard of this.hazards) {
+      if (hazard.type === 'spikes') this.drawSpikes(g, hazard);
+      else this.drawWisp(g, hazard);
+    }
+    this.drawCheckpoint(g);
+    this.drawSwitch(g);
+    this.drawGate(g);
+    for (const shard of this.shards) this.drawShard(g, shard);
+    this.drawRelic(g);
+    for (const enemy of this.enemies) enemy.draw(g);
+  }
+}
+
+class Player {
+  constructor(x, y) {
+    this.x = x;
+    this.y = y;
+    this.w = 10;
+    this.h = 18;
+    this.vx = 0;
+    this.vy = 0;
+    this.direction = 1;
+    this.onGround = false;
+    this.groundPlatform = null;
+    this.coyote = 0;
+    this.jumpBuffer = 0;
+    this.invuln = 0;
+    this.animTime = 0;
+    this.state = 'idle';
+    this.interactTimer = 0;
+    this.landTimer = 0;
+    this.dead = false;
+  }
+
+  get centerX() { return this.x + this.w / 2; }
+  get centerY() { return this.y + this.h / 2; }
+
+  update(dt, game) {
+    this.animTime += dt;
+    this.invuln = Math.max(0, this.invuln - dt);
+    this.interactTimer = Math.max(0, this.interactTimer - dt);
+    this.landTimer = Math.max(0, this.landTimer - dt);
+    if (this.dead) {
+      this.state = 'death';
+      return;
+    }
+    const input = game.input;
+    const left = input.down('KeyA', 'ArrowLeft');
+    const right = input.down('KeyD', 'ArrowRight');
+    const move = (right ? 1 : 0) - (left ? 1 : 0);
+    const sprint = input.down('ShiftLeft', 'ShiftRight');
+    const maxSpeed = sprint ? 140 : 88;
+    const acceleration = this.onGround ? 850 : 520;
+    if (move) {
+      this.direction = move;
+      this.vx = approach(this.vx, move * maxSpeed, acceleration * dt);
+    } else {
+      this.vx = approach(this.vx, 0, (this.onGround ? 1000 : 180) * dt);
+    }
+
+    if (this.onGround) this.coyote = 0.1;
+    else this.coyote = Math.max(0, this.coyote - dt);
+    if (input.wasPressed('Space', 'KeyW', 'ArrowUp')) this.jumpBuffer = 0.13;
+    else this.jumpBuffer = Math.max(0, this.jumpBuffer - dt);
+    if (this.jumpBuffer > 0 && (this.onGround || this.coyote > 0)) {
+      this.vy = -235;
+      this.onGround = false;
+      this.coyote = 0;
+      this.jumpBuffer = 0;
+      game.audio.jump();
+      game.particles.emit(this.centerX, this.y + this.h, 5, { colors: [C.moss, C.cream], speed: 22, life: 0.35, gravity: 40 });
+    }
+    if (input.wasReleased('Space', 'KeyW', 'ArrowUp') && this.vy < 0) this.vy *= 0.45;
+    this.vy = Math.min(270, this.vy + 540 * dt);
+    const wasGrounded = this.onGround;
+    const impact = this.vy;
+    this.moveAndCollide(dt, game.level);
+    if (!wasGrounded && this.onGround && impact > 80) {
+      this.landTimer = 0.16;
+      game.onLand(impact);
+    }
+    if (input.wasPressed('KeyE')) {
+      this.interactTimer = 0.3;
+      game.interact();
+    }
+    if (this.landTimer > 0) this.state = 'land';
+    else if (this.interactTimer > 0) this.state = 'interact';
+    else if (!this.onGround) this.state = this.vy < 0 ? 'jump' : 'fall';
+    else if (Math.abs(this.vx) > 105) this.state = 'run';
+    else if (Math.abs(this.vx) > 5) this.state = 'walk';
+    else this.state = 'idle';
+  }
+
+  moveAndCollide(dt, level) {
+    this.x += this.vx * dt;
+    this.x = clamp(this.x, 0, level.width - this.w);
+    this.collideTilesX(level);
+    this.collideGateX(level);
+    const oldBottom = this.y + this.h;
+    const falling = this.vy >= 0;
+    this.y += this.vy * dt;
+    this.onGround = false;
+    this.groundPlatform = null;
+    this.collideTilesY(level);
+    this.collidePlatforms(level, oldBottom, falling);
+    this.collideGateY(level, oldBottom, falling);
+  }
+
+  collideTilesX(level) {
+    const top = Math.floor(this.y / TILE);
+    const bottom = Math.floor((this.y + this.h - 0.01) / TILE);
+    if (this.vx > 0) {
+      const column = Math.floor((this.x + this.w - 0.01) / TILE);
+      for (let row = top; row <= bottom; row++) {
+        if (level.solid(column, row)) {
+          this.x = column * TILE - this.w;
+          this.vx = 0;
+          break;
+        }
+      }
+    } else if (this.vx < 0) {
+      const column = Math.floor(this.x / TILE);
+      for (let row = top; row <= bottom; row++) {
+        if (level.solid(column, row)) {
+          this.x = (column + 1) * TILE;
+          this.vx = 0;
+          break;
+        }
+      }
+    }
+  }
+
+  collideTilesY(level) {
+    const left = Math.floor(this.x / TILE);
+    const right = Math.floor((this.x + this.w - 0.01) / TILE);
+    if (this.vy > 0) {
+      const row = Math.floor((this.y + this.h - 0.01) / TILE);
+      for (let column = left; column <= right; column++) {
+        if (level.solid(column, row)) {
+          this.y = row * TILE - this.h;
+          this.vy = 0;
+          this.onGround = true;
+          break;
+        }
+      }
+    } else if (this.vy < 0) {
+      const row = Math.floor(this.y / TILE);
+      for (let column = left; column <= right; column++) {
+        if (level.solid(column, row)) {
+          this.y = (row + 1) * TILE;
+          this.vy = 0;
+          break;
+        }
+      }
+    }
+  }
+
+  collidePlatforms(level, oldBottom, falling) {
+    for (const platform of level.platforms) {
+      const horizontal = this.x + this.w > platform.x && this.x < platform.x + platform.w;
+      const newBottom = this.y + this.h;
+      if (falling && horizontal && oldBottom <= platform.y + 5 && newBottom >= platform.y && newBottom <= platform.y + platform.h + 10) {
+        this.y = platform.y - this.h;
+        this.vy = 0;
+        this.onGround = true;
+        this.groundPlatform = platform;
+        break;
+      }
+    }
+  }
+
+  collideGateX(level) {
+    const gate = level.gate;
+    if (gate.open || !overlaps(this, gate)) return;
+    if (this.vx > 0) this.x = gate.x - this.w;
+    else if (this.vx < 0) this.x = gate.x + gate.w;
+    this.vx = 0;
+  }
+
+  collideGateY(level, oldBottom, falling) {
+    const gate = level.gate;
+    if (gate.open || !overlaps(this, gate)) return;
+    if (falling && oldBottom <= gate.y + 5) {
+      this.y = gate.y - this.h;
+      this.vy = 0;
+      this.onGround = true;
+    } else if (this.vy < 0) {
+      this.y = gate.y + gate.h;
+      this.vy = 0;
+    }
+  }
+
+  animation() {
+    const definitions = {
+      idle: [4, 5], walk: [6, 10], run: [6, 12], jump: [2, 6],
+      fall: [2, 6], land: [2, 8], interact: [2, 6], attack: [2, 8],
+      hurt: [2, 10], death: [4, 6]
+    };
+    const state = this.invuln > 1 && !this.dead ? 'hurt' : this.state;
+    const definition = definitions[state] || definitions.idle;
+    return Math.floor(this.animTime * definition[1]) % definition[0];
+  }
+
+  draw(g, game) {
+    const alpha = this.invuln > 0 && Math.floor(game.time * 18) % 2 ? 0.35 : 1;
+    const state = this.invuln > 1 && !this.dead ? 'hurt' : this.state;
+    drawAdventurer(g, this.centerX, this.y + this.h, this.direction, state, this.animation(), game.time, alpha);
+    if (!this.dead) glow(g, this.centerX + this.direction * 8, this.y + 9, 18, C.amber, 0.11);
+  }
+}
+
+function drawMoon(g, x, y, radius) {
+  pixelCircle(g, x, y, radius + 2, C.night);
+  pixelCircle(g, x, y, radius, C.moon);
+  pixelCircle(g, x - 5, y - 6, 6, C.pale);
+  px(g, x - 12, y - 3, 6, 4, C.night);
+  px(g, x + 4, y + 5, 8, 5, C.night);
+  px(g, x - 2, y + 12, 5, 3, C.purple);
+  px(g, x + 10, y - 10, 4, 3, C.pale);
+}
+
+function ditherRect(g, x, y, w, h, color, spacing = 4) {
+  g.fillStyle = color;
+  for (let yy = 0; yy < h; yy += 2) {
+    for (let xx = (yy % spacing); xx < w; xx += spacing) g.fillRect(Math.round(x + xx), Math.round(y + yy), 1, 1);
+  }
+}
+
+function drawMountainLayer(g, camera, factor, baseY, color, seed, height) {
+  const step = 8;
+  const offset = mod(camera * factor, step * 4);
+  for (let x = -step * 4 - offset; x < VIEW_W + step * 4; x += step) {
+    const world = Math.floor((x + camera * factor) / step);
+    const peak = baseY - hash(world, seed) * height;
+    for (let xx = 0; xx < step; xx += 2) {
+      const ridge = Math.round(peak + Math.abs(xx - step / 2) * 0.35);
+      px(g, x + xx, ridge, 2, VIEW_H - ridge, color);
+    }
+    if (hash(world, seed + 4) > 0.72) px(g, x + 2, peak + 3, 2, 2, C.purple);
+  }
+}
+
+function drawCloud(g, x, y, scale, color) {
+  pixelCircle(g, x, y, 7 * scale, color);
+  pixelCircle(g, x + 9 * scale, y - 3 * scale, 9 * scale, color);
+  pixelCircle(g, x + 20 * scale, y, 7 * scale, color);
+  px(g, x - 5 * scale, y + 4 * scale, 30 * scale, 4 * scale, color);
+  ditherRect(g, x - 4 * scale, y + 7 * scale, 28 * scale, 3 * scale, C.night, 4);
+}
+
+function drawPine(g, x, baseY, height, color) {
+  px(g, x - 1, baseY - 5, 3, 7, color);
+  for (let y = 0; y < height; y += 3) {
+    const width = Math.max(1, Math.floor((y / height) * height * 0.28));
+    px(g, x - width, baseY - height + y, width * 2 + 1, 3, color);
+  }
+  px(g, x - 2, baseY - height + 5, 2, 3, C.purple);
+}
+
+function drawTree(g, x, baseY, scale, color, seed) {
+  px(g, x - 3 * scale, baseY - 38 * scale, 6 * scale, 40 * scale, color);
+  px(g, x - 10 * scale, baseY - 29 * scale, 10 * scale, 4 * scale, color);
+  px(g, x - 14 * scale, baseY - 36 * scale, 6 * scale, 4 * scale, color);
+  px(g, x + 2 * scale, baseY - 42 * scale, 13 * scale, 4 * scale, color);
+  px(g, x + 11 * scale, baseY - 49 * scale, 5 * scale, 9 * scale, color);
+  px(g, x - 8 * scale, baseY - 45 * scale, 5 * scale, 10 * scale, color);
+  pixelCircle(g, x - 10 * scale, baseY - 43 * scale, 9 * scale, color);
+  pixelCircle(g, x + 9 * scale, baseY - 48 * scale, 11 * scale, color);
+  pixelCircle(g, x, baseY - 52 * scale, 10 * scale, color);
+  if (seed > 0.5) px(g, x - 18 * scale, baseY - 35 * scale, 8 * scale, 3 * scale, color);
+  ditherRect(g, x - 15 * scale, baseY - 55 * scale, 30 * scale, 12 * scale, C.night, 5);
+}
+
+function drawRuin(g, x, baseY, scale, color) {
+  px(g, x, baseY - 70 * scale, 30 * scale, 70 * scale, color);
+  px(g, x - 4 * scale, baseY - 74 * scale, 8 * scale, 8 * scale, color);
+  px(g, x + 8 * scale, baseY - 78 * scale, 7 * scale, 12 * scale, color);
+  px(g, x + 21 * scale, baseY - 74 * scale, 8 * scale, 8 * scale, color);
+  px(g, x + 7 * scale, baseY - 48 * scale, 15 * scale, 25 * scale, C.deep);
+  px(g, x + 10 * scale, baseY - 44 * scale, 9 * scale, 21 * scale, C.ink);
+  px(g, x + 3 * scale, baseY - 18 * scale, 24 * scale, 3 * scale, C.forest);
+  px(g, x + 2 * scale, baseY - 62 * scale, 3 * scale, 18 * scale, C.moss);
+  px(g, x + 25 * scale, baseY - 55 * scale, 2 * scale, 24 * scale, C.forest);
+}
+
+function drawWaterfall(g, x, y, height, time) {
+  px(g, x, y, 8, height, C.night);
+  px(g, x + 2, y, 4, height, C.water);
+  for (let i = 0; i < height; i += 6) {
+    const shift = Math.floor(time * 12 + i) % 6;
+    px(g, x + 2 + shift % 3, y + i, 1, 3, C.moon);
+  }
+  px(g, x - 2, y + height - 2, 12, 2, C.moon);
+}
+
+function drawBackground(g, camera, time, cameraY = 0) {
+  px(g, 0, 0, VIEW_W, VIEW_H, C.deep);
+  px(g, 0, 0, VIEW_W, 72, C.sky);
+  ditherRect(g, 0, 58, VIEW_W, 30, C.night, 4);
+  for (let i = 0; i < 52; i++) {
+    const x = mod(hash(i, 1) * 460 - camera * 0.025, 460) - 38;
+    const y = 6 + hash(i, 2) * 94 - cameraY * 0.025;
+    const twinkle = Math.sin(time * 2 + i) > 0.3 ? C.pale : C.night;
+    px(g, x, y, i % 7 === 0 ? 2 : 1, 1, twinkle);
+  }
+  drawMoon(g, 302 - camera * 0.025, 34 - cameraY * 0.03, 22);
+  drawCloud(g, mod(40 - camera * 0.04 + time * 2, 460) - 40, 54, 0.7, C.night);
+  drawCloud(g, mod(260 - camera * 0.04 + time * 1.5, 460) - 40, 76, 0.5, C.purple);
+  drawMountainLayer(g, camera, 0.08, 126 - cameraY * 0.08, C.night, 3, 54);
+  drawMountainLayer(g, camera, 0.15, 151 - cameraY * 0.12, C.purple, 7, 38);
+  for (let i = 0; i < 24; i++) {
+    const x = mod(i * 47 - camera * 0.22, 560) - 70;
+    drawPine(g, x, 178 - cameraY * 0.18, 26 + hash(i, 8) * 48, C.night);
+  }
+  drawRuin(g, 330 - camera * 0.3, 178 - cameraY * 0.22, 0.9, C.purple);
+  drawRuin(g, 62 - camera * 0.3, 178 - cameraY * 0.22, 0.65, C.night);
+  drawWaterfall(g, 286 - camera * 0.28, 105 - cameraY * 0.2,  70, time);
+  for (let i = 0; i < 10; i++) {
+    const x = mod(i * 83 - camera * 0.38, 650) - 90;
+    drawTree(g, x, 190 - cameraY * 0.25, 0.5 + hash(i, 9) * 0.35, C.purple, hash(i, 10));
+  }
+  for (let i = 0; i < 4; i++) {
+    const x = mod(i * 117 - camera * 0.12 + time * 3, 540) - 70;
+    g.globalAlpha = 0.12;
+    px(g, x, 148 + i * 10 - cameraY * 0.1, 70, 3, C.moon);
+    ditherRect(g, x + 8, 151 + i * 10 - cameraY * 0.1, 54, 4, C.moon, 4);
+    g.globalAlpha = 1;
+  }
+}
+
+function drawForeground(g, camera, time, cameraY = 0) {
+  for (let i = 0; i < 16; i++) {
+    const x = mod(i * 71 - camera * 1.08, 620) - 70;
+    const y = VIEW_H - 2 + hash(i, 14) * 10 - cameraY * 0.05;
+    px(g, x, y - 12, 2, 14, C.ink);
+    px(g, x - 5, y - 10, 6, 2, C.forest);
+    px(g, x + 2, y - 15, 6, 2, C.forest);
+    px(g, x - 8, y - 5, 9, 2, C.ink);
+    if (i % 4 === 0) {
+      px(g, x + 8, y - 5, 2, 5, C.cream);
+      px(g, x + 6, y - 3, 6, 2, C.red);
+    }
+  }
+  for (let i = 0; i < 20; i++) {
+    const x = mod(hash(i, 21) * 440 - camera * 0.5 + time * (2 + i % 3), 440) - 28;
+    const y = 30 + hash(i, 22) * 150 - cameraY * 0.1 + Math.sin(time + i) * 3;
+    g.globalAlpha = 0.35 + Math.sin(time * 3 + i) * 0.2;
+    px(g, x, y, i % 5 === 0 ? 2 : 1, 1, i % 3 === 0 ? C.amber : C.moss);
+  }
+  g.globalAlpha = 1;
+  for (let i = 0; i < 16; i++) {
+    const x = mod(hash(i, 31) * 420 - camera * 0.7 + time * 4, 420) - 18;
+    const y = 70 + hash(i, 32) * 130 - cameraY * 0.1;
+    g.globalAlpha = 0.22;
+    px(g, x, y, 1, 1, C.cream);
+  }
+  g.globalAlpha = 1;
+}
+
+class UIManager {
+  constructor() {
+    this.buttonHeight = 16;
+  }
+
+  buttons(game) {
+    const make = (text, x, y, w, action, enabled = true) => ({ text, x, y, w, h: this.buttonHeight, action, enabled });
+    if (game.state === 'menu') {
+      return [
+        make('NEW GAME', 112, 72, 160, () => game.startNewGame()),
+        make('CONTINUE', 112, 94, 160, () => game.continueGame(), !!game.saveData),
+        make('SETTINGS', 112, 116, 160, () => game.setState('settings')),
+        make('QUIT', 112, 138, 160, () => game.setState('quit'))
+      ];
+    }
+    if (game.state === 'settings') {
+      return [
+        make(game.audio.muted ? 'SOUND: OFF' : 'SOUND: ON', 92, 126, 200, () => game.audio.toggle()),
+        make('BACK', 92, 150, 200, () => game.setState('menu'))
+      ];
+    }
+    if (game.state === 'paused') {
+      return [
+        make('RESUME', 112, 66, 160, () => game.setState('playing')),
+        make('RESTART LEVEL', 112, 90, 160, () => game.startNewGame()),
+        make('MAIN MENU', 112, 114, 160, () => game.returnMenu())
+      ];
+    }
+    if (game.state === 'gameover') {
+      return [
+        make('RESTART', 112, 108, 160, () => game.startNewGame()),
+        make('MAIN MENU', 112, 132, 160, () => game.returnMenu())
+      ];
+    }
+    if (game.state === 'victory') {
+      return [
+        make('RESTART', 112, 144, 160, () => game.startNewGame()),
+        make('MAIN MENU', 112, 168, 160, () => game.returnMenu())
+      ];
+    }
+    if (game.state === 'quit') return [make('RETURN TO MENU', 92, 112, 200, () => game.returnMenu())];
+    return [];
+  }
+
+  drawButton(g, game, button, index) {
+    const selected = index === game.menuIndex;
+    const color = !button.enabled ? C.purple : selected ? C.amber : C.steelLight;
+    px(g, button.x - 2, button.y - 2, button.w + 4, button.h + 4, C.ink);
+    px(g, button.x, button.y, button.w, button.h, selected ? C.night : C.deep);
+    frameRect(g, button.x, button.y, button.w, button.h, color);
+    px(g, button.x + 3, button.y + 3, button.w - 6, 1, selected ? C.forest : C.purple);
+    if (selected && button.enabled) {
+      px(g, button.x - 7, button.y + 6, 3, 3, C.amber);
+      px(g, button.x + button.w + 4, button.y + 6, 3, 3, C.amber);
+      drawLanternIcon(g, button.x - 16, button.y + 2, true);
+    }
+    label(g, button.text, button.x + button.w / 2, button.y + button.h / 2 + 1, 8, color);
+  }
+
+  drawButtons(g, game) {
+    const buttons = this.buttons(game);
+    buttons.forEach((button, index) => this.drawButton(g, game, button, index));
+  }
+
+  drawHUD(g, game) {
+    px(g, 4, 4, 91, 21, 'rgba(8, 11, 20, 0.78)');
+    frameRect(g, 4, 4, 91, 21, C.purple);
+    label(g, 'HEALTH', 9, 9, 6, C.cream, 'left');
+    for (let i = 0; i < 3; i++) drawLanternIcon(g, 10 + i * 18, 13, i < game.health);
+    px(g, 260, 4, 120, 21, 'rgba(8, 11, 20, 0.78)');
+    frameRect(g, 260, 4, 120, 21, C.purple);
+    drawShardIcon(g, 268, 7);
+    label(g, `${game.shardCount}/${game.level.shards.length}`, 280, 14, 9, C.amber, 'left');
+    drawRelicIcon(g, 330, 7, game.relicFound);
+    label(g, game.relicFound ? 'RELIC' : '—', 346, 14, 6, game.relicFound ? C.amber : C.moss, 'left');
+    if (game.level.checkpoint.active) label(g, 'SHRINE LIT', 8, VIEW_H - 12, 6, C.amber, 'left');
+    if (game.messageTimer > 0 && game.message) {
+      const width = Math.min(340, Math.max(160, game.message.length * 6 + 20));
+      const x = (VIEW_W - width) / 2;
+      const y = VIEW_H - 34;
+      px(g, x, y, width, 18, 'rgba(8, 11, 20, 0.88)');
+      frameRect(g, x, y, width, 18, C.steel);
+      label(g, game.message, VIEW_W / 2, y + 9, 7, C.cream);
+    }
+  }
+
+  panel(g, x, y, w, h) {
+    px(g, x, y, w, h, 'rgba(8, 11, 20, 0.96)');
+    frameRect(g, x, y, w, h, C.steel);
+    frameRect(g, x + 3, y + 3, w - 6, h - 6, C.purple);
+    px(g, x + 7, y + 7, w - 14, 1, C.forest);
+    px(g, x + 7, y + h - 8, w - 14, 1, C.night);
+  }
+
+  drawMain(g, game) {
+    label(g, 'ASHENLIGHT', VIEW_W / 2, 28, 21, C.amber);
+    label(g, 'A LANTERN IN THE LONG NIGHT', VIEW_W / 2, 47, 7, C.moss);
+    px(g, 72, 58, 240, 1, C.purple);
+    px(g, 184, 55, 16, 2, C.amber);
+    px(g, 189, 52, 6, 8, C.amber);
+    drawShardIcon(g,  60, 20);
+    drawShardIcon(g, 318, 20);
+    this.drawButtons(g, game);
+    label(g, 'PRESS ENTER TO BEGIN', VIEW_W / 2, 174, 7, C.cream);
+    label(g, 'V 1.0', 374, 202, 6, C.moss, 'right');
+  }
+
+  drawSettings(g, game) {
+    this.panel(g, 52, 28, 280, 164);
+    label(g, 'SETTINGS', VIEW_W / 2, 40, 14, C.amber);
+    label(g, 'A / D  MOVE     SPACE  JUMP', VIEW_W / 2, 60, 7, C.cream);
+    label(g, 'SHIFT  SPRINT     E  INTERACT', VIEW_W / 2, 73, 7, C.cream);
+    label(g, 'R  RESTART     ESC  PAUSE     M  MUTE', VIEW_W / 2, 86, 7, C.cream);
+    label(g, 'BEST EXPERIENCED WITH SOUND ON.', VIEW_W / 2, 108, 7, C.moss);
+    this.drawButtons(g, game);
+  }
+
+  drawPause(g, game) {
+    px(g, 0, 0, VIEW_W, VIEW_H, 'rgba(8, 11, 20, 0.66)');
+    this.panel(g, 72, 28, 240, 156);
+    label(g, 'PAUSED', VIEW_W / 2, 40, 14, C.amber);
+    this.drawButtons(g, game);
+    label(g, 'THE FOREST WAITS.', VIEW_W / 2, 154, 7, C.moss);
+  }
+
+  drawGameOver(g, game) {
+    px(g, 0, 0, VIEW_W, VIEW_H, 'rgba(8, 11, 20, 0.72)');
+    this.panel(g, 52, 28, 280, 160);
+    label(g, 'THE LIGHT FADES', VIEW_W / 2, 42, 14, C.red);
+    label(g, `${game.shardCount} SHARDS  ·  ${formatTime(game.elapsed)}`, VIEW_W / 2, 66, 8, C.cream);
+    label(g, 'THE FOREST REMEMBERS.', VIEW_W / 2, 84, 7, C.moss);
+    this.drawButtons(g, game);
+  }
+
+  drawVictory(g, game) {
+    px(g, 0, 0, VIEW_W, VIEW_H, 'rgba(8, 11, 20, 0.68)');
+    this.panel(g, 42, 18, 300, 184);
+    label(g, 'DAWN BREAKS', VIEW_W / 2, 30, 16, C.amber);
+    label(g, 'THE ANCIENT FOREST IS FREE', VIEW_W / 2, 48, 7, C.moss);
+    label(g, `TIME  ${formatTime(game.elapsed)}`, VIEW_W / 2, 70, 9, C.cream);
+    label(g, `SHARDS  ${game.shardCount}/${game.level.shards.length}`, VIEW_W / 2, 88, 9, C.amber);
+    label(g, `RELIC  ${game.relicFound ? 'FOUND' : 'STILL HIDDEN'}`, VIEW_W / 2, 106, 9, game.relicFound ? C.amber : C.moss);
+    label(g, 'YOUR LANTERN CARRIES THE MORNING.', VIEW_W / 2, 124, 7, C.cream);
+    this.drawButtons(g, game);
+  }
+
+  drawQuit(g, game) {
+    this.panel(g, 52, 40, 280, 130);
+    label(g, 'THE LANTERN DIMS', VIEW_W / 2, 56, 14, C.amber);
+    label(g, 'THANKS FOR WALKING THE FORGOTTEN PATH.', VIEW_W / 2, 80, 7, C.cream);
+    this.drawButtons(g, game);
+  }
+
+  draw(g, game) {
+    if (game.state === 'menu') this.drawMain(g, game);
+    else if (game.state === 'settings') this.drawSettings(g, game);
+    else if (game.state === 'quit') this.drawQuit(g, game);
+    else {
+      this.drawHUD(g, game);
+      if (game.state === 'paused') this.drawPause(g, game);
+      else if (game.state === 'gameover') this.drawGameOver(g, game);
+      else if (game.state === 'victory') this.drawVictory(g, game);
+    }
+  }
+}
+
+class Game {
+  constructor() {
+    this.ctx = ctx;
+    this.audio = new AudioManager();
+    this.particles = new ParticleSystem();
+    this.lighting = new LightingSystem();
+    this.ui = new UIManager();
+    this.state = 'menu';
+    this.menuIndex = 0;
+    this.time = 0;
+    this.lastTime = 0;
+    this.elapsed = 0;
+    this.health = 3;
+    this.shardCount = 0;
+    this.relicFound = false;
+    this.message = '';
+    this.messageTimer = 0;
+    this.flash = 0;
+    this.shake = 0;
+    this.saveData = this.loadSave();
+    this.level = null;
+    this.player = null;
+    this.camera = null;
+    this.checkpointSpawn = null;
+  }
+
+  loadSave() {
+    try {
+      const raw = localStorage.getItem(SAVE_KEY);
+      return raw ? JSON.parse(raw) : null;
+    } catch (error) {
+      return null;
+    }
+  }
+
+  persist() {
+    if (!this.level || !this.player) return;
+    const data = {
+      checkpoint: this.level.checkpoint.active,
+      spawn: this.checkpointSpawn || this.level.spawn,
+      shards: this.level.shards.map((shard, index) => shard.collected ? index : -1).filter(index => index >= 0),
+      relic: this.relicFound,
+      switchActive: this.level.switch.active,
+      elapsed: this.elapsed,
+      health: this.health
+    };
+    try {
+      localStorage.setItem(SAVE_KEY, JSON.stringify(data));
+      this.saveData = data;
+    } catch (error) {}
+  }
+
+  setState(state) {
+    this.state = state;
+    this.menuIndex = 0;
+    if (this.input) {
+      this.input.pressed.clear();
+      this.input.released.clear();
+    }
+  }
+
+  startNewGame() {
+    this.level = new Level();
+    this.player = new Player(this.level.spawn.x, this.level.spawn.y);
+    this.camera = new Camera(this.level);
+    this.particles = new ParticleSystem();
+    this.elapsed = 0;
+    this.health = 3;
+    this.shardCount = 0;
+    this.relicFound = false;
+    this.checkpointSpawn = null;
+    this.message = 'Find the ancient switch. Wake the exit gate.';
+    this.messageTimer = 4;
+    this.flash = 0;
+    this.shake = 0;
+    this.setState('playing');
+  }
+
+  continueGame() {
+    const data = this.saveData;
+    if (!data) return;
+    this.startNewGame();
+    this.elapsed = Number(data.elapsed) || 0;
+    this.health = clamp(Number(data.health) || 3, 1, 3);
+    const collected = Array.isArray(data.shards) ? data.shards : [];
+    collected.forEach(index => {
+      if (this.level.shards[index]) this.level.shards[index].collected = true;
+    });
+    this.shardCount = this.level.shards.filter(shard => shard.collected).length;
+    this.relicFound = !!data.relic;
+    this.level.relic.collected = this.relicFound;
+    this.level.checkpoint.active = !!data.checkpoint;
+    this.level.switch.active = !!data.switchActive;
+    this.level.gate.open = this.level.switch.active;
+    if (data.spawn && Number.isFinite(data.spawn.x) && Number.isFinite(data.spawn.y)) {
+      this.player.x = data.spawn.x;
+      this.player.y = data.spawn.y;
+      this.checkpointSpawn = { x: data.spawn.x, y: data.spawn.y };
+    }
+    this.message = 'The lantern remembers your path.';
+    this.messageTimer = 3;
+  }
+
+  returnMenu() {
+    this.saveData = this.loadSave();
+    this.setState('menu');
+  }
+
+  autoPause() {
+    if (this.state === 'playing') this.setState('paused');
+  }
+
+  handleKey(code) {
+    if (code === 'KeyM') {
+      this.audio.toggle();
+      return;
+    }
+    if (this.state === 'playing') {
+      if (code === 'Escape') this.setState('paused');
+      else if (code === 'KeyR') this.startNewGame();
+      return;
+    }
+    if (this.state === 'dying') return;
+    const buttons = this.ui.buttons(this);
+    if (code === 'Escape') {
+      if (this.state === 'paused') this.setState('playing');
+      else if (this.state !== 'menu') this.returnMenu();
+      return;
+    }
+    if (code === 'ArrowUp' || code === 'KeyW') this.moveSelection(-1, buttons.length);
+    else if (code === 'ArrowDown' || code === 'KeyS') this.moveSelection(1, buttons.length);
+    else if (code === 'Enter' || code === 'Space') this.activateSelection();
+    else if (this.state === 'paused' && code === 'KeyR') this.startNewGame();
+  }
+
+  moveSelection(direction, length) {
+    if (!length) return;
+    let index = this.menuIndex;
+    for (let i = 0; i < length; i++) {
+      index = (index + direction + length) % length;
+      if (this.ui.buttons(this)[index].enabled) {
+        this.menuIndex = index;
+        this.audio.click();
+        return;
+      }
+    }
+  }
+
+  activateSelection() {
+    const button = this.ui.buttons(this)[this.menuIndex];
+    if (button && button.enabled) {
+      this.audio.click();
+      button.action();
+    }
+  }
+
+  pointerMove(x, y) {
+    const buttons = this.ui.buttons(this);
+    const index = buttons.findIndex(button => x >= button.x && x <= button.x + button.w && y >= button.y && y <= button.y + button.h);
+    if (index >= 0 && buttons[index].enabled) this.menuIndex = index;
+  }
+
+  pointerDown(x, y) {
+    const buttons = this.ui.buttons(this);
+    const index = buttons.findIndex(button => x >= button.x && x <= button.x + button.w && y >= button.y && y <= button.y + button.h);
+    if (index >= 0 && buttons[index].enabled) {
+      this.menuIndex = index;
+      this.audio.click();
+      buttons[index].action();
+    }
+  }
+
+  interact() {
+    const player = this.player;
+    const checkpoint = this.level.checkpoint;
+    const switchObject = this.level.switch;
+    if (distance(player.centerX, player.centerY, checkpoint.x, checkpoint.y - 14) <  30) {
+      if (!checkpoint.active) {
+        checkpoint.active = true;
+        this.checkpointSpawn = { x: checkpoint.x - player.w / 2, y: checkpoint.y - player.h };
+        this.health = 3;
+        this.audio.checkpoint();
+        this.particles.emit(checkpoint.x, checkpoint.y - 18, 18, { colors: [C.amber, C.cream], speed: 45, life: 0.8, gravity: -10 });
+        this.message = 'Checkpoint shrine lit. Health restored.';
+        this.messageTimer = 3;
+        this.persist();
+      } else {
+        this.message = 'The shrine is already burning.';
+        this.messageTimer = 2;
+      }
+      return;
+    }
+    if (distance(player.centerX, player.centerY, switchObject.x, switchObject.y - 8) < 24) {
+      if (!switchObject.active) {
+        switchObject.active = true;
+        this.level.gate.open = true;
+        this.audio.switch();
+        this.particles.emit(switchObject.x, switchObject.y - 10, 14, { colors: [C.amber, C.moss], speed: 38, life: 0.7 });
+        this.message = 'The ancient gate opens.';
+        this.messageTimer = 3;
+        this.persist();
+      } else {
+        this.message = 'The gate stands open.';
+        this.messageTimer = 2;
+      }
+      return;
+    }
+    if (Math.abs(player.centerX - (this.level.gate.x + 16)) <  30 && Math.abs(player.centerY - (this.level.gate.y + 48)) <  60) {
+      this.message = this.level.gate.open ? 'Step into the light.' : 'The gate is sealed. Find the ancient switch.';
+      this.messageTimer = 3;
+      return;
+    }
+    this.message = 'Only the wind answers.';
+    this.messageTimer = 1.5;
+  }
+
+  onLand(impact) {
+    this.audio.land();
+    this.particles.emit(this.player.centerX, this.player.y + this.player.h, Math.min(10, Math.floor(impact / 25)), { colors: [C.moss, C.purple], speed: 28, life: 0.4, gravity: 100 });
+    if (impact > 220) this.shake = Math.max(this.shake, 2);
+  }
+
+  damagePlayer(sourceX, force = false) {
+    const player = this.player;
+    if (this.state !== 'playing' || player.dead || (player.invuln > 0 && !force)) return;
+    this.health -= 1;
+    player.invuln = 1.25;
+    player.vx = (player.centerX < sourceX ? -1 : 1) * 95;
+    player.vy = -125;
+    this.flash = 0.22;
+    this.shake = 5;
+    this.audio.damage();
+    this.particles.emit(player.centerX, player.centerY, 12, { colors: [C.red, C.amber], speed: 55, life: 0.6 });
+    if (this.health <= 0) {
+      this.health = 0;
+      player.dead = true;
+      player.state = 'death';
+      this.setState('dying');
+      this.stateTimer = 1.25;
+    } else {
+      this.message = 'The dark takes its toll.';
+      this.messageTimer = 1.5;
+    }
+  }
+
+  respawn() {
+    const spawn = this.checkpointSpawn || this.level.spawn;
+    this.player.x = spawn.x;
+    this.player.y = spawn.y;
+    this.player.vx = 0;
+    this.player.vy = 0;
+    this.player.invuln = 1.5;
+    this.camera.x = clamp(this.player.centerX - VIEW_W / 2, 0, this.level.width - VIEW_W);
+    this.camera.y = clamp(this.level.height - VIEW_H, 0, this.level.height - VIEW_H);
+  }
+
+  updateCollectibles() {
+    const player = this.player;
+    for (const shard of this.level.shards) {
+      if (!shard.collected && distance(player.centerX, player.centerY, shard.x, shard.y) < 13) {
+        shard.collected = true;
+        this.shardCount += 1;
+        this.audio.collect();
+        this.particles.emit(shard.x, shard.y, 10, { colors: [C.amber, C.cream], speed: 42, life: 0.55, gravity: 20 });
+      }
+    }
+    const relic = this.level.relic;
+    if (!relic.collected && distance(player.centerX, player.centerY, relic.x, relic.y) < 17) {
+      relic.collected = true;
+      this.relicFound = true;
+      this.audio.checkpoint();
+      this.particles.emit(relic.x, relic.y, 24, { colors: [C.amber, C.cream, C.moss], speed: 55, life: 1, gravity: -10 });
+      this.message = 'Ancient Relic recovered. A hidden memory returns.';
+      this.messageTimer = 4;
+      this.persist();
+    }
+  }
+
+  checkHazards() {
+    const player = this.player;
+    for (const hazard of this.level.hazards) {
+      if (overlaps(player, hazard)) {
+        this.damagePlayer(hazard.x + hazard.w / 2);
+        break;
+      }
+    }
+  }
+
+  checkGate() {
+    const gate = this.level.gate;
+    const trigger = { x: gate.x + 5, y: gate.y + 48, w: 22, h: 48 };
+    if (gate.open && overlaps(this.player, trigger)) this.win();
+  }
+
+  win() {
+    if (this.state !== 'playing') return;
+    this.audio.victory();
+    this.persist();
+    this.setState('victory');
+  }
+
+  update(dt) {
+    this.time += dt;
+    this.flash = Math.max(0, this.flash - dt);
+    this.shake = Math.max(0, this.shake - dt * 18);
+    this.messageTimer = Math.max(0, this.messageTimer - dt);
+    this.particles.update(dt);
+    if (this.state === 'playing') {
+      this.elapsed += dt;
+      this.level.updatePlatforms(dt);
+      const platform = this.player.groundPlatform;
+      if (platform) {
+        this.player.x += platform.dx;
+        this.player.y += platform.dy;
+      }
+      this.player.update(dt, this);
+      this.level.updateHazards(dt);
+      this.level.updateEnemies(dt, this);
+      this.updateCollectibles();
+      this.checkHazards();
+      this.checkGate();
+      if (this.player.y > this.level.height + 38) {
+        this.damagePlayer(this.player.centerX, true);
+        if (this.state === 'playing') this.respawn();
+      }
+      this.camera.update(dt, this.player);
+    } else if (this.state === 'dying') {
+      this.player.animTime += dt;
+      this.stateTimer -= dt;
+      if (this.stateTimer <= 0) this.setState('gameover');
+    }
+  }
+
+  render() {
+    const g = this.ctx;
+    g.imageSmoothingEnabled = false;
+    g.save();
+    if (this.state === 'menu' || this.state === 'settings' || this.state === 'quit') {
+      drawBackground(g, this.time * 4, this.time, 0);
+      const groundY = VIEW_H - 46;
+      px(g, 0, groundY, VIEW_W, VIEW_H - groundY, C.deep);
+      for (let x = 0; x < VIEW_W; x += TILE) {
+        drawSprite(g, tileSprite('grass', 4, hash(x, 0)), x, groundY);
+        drawSprite(g, tileSprite('dirt', 0, hash(x, 1)), x, groundY + TILE);
+      }
+      drawAdventurer(g, 330, groundY, -1, 'idle', Math.floor(this.time * 5) % 4, this.time);
+      glow(g, 322, groundY - 9, 24, C.amber, 0.12);
+      drawForeground(g, this.time * 4, this.time, 0);
+      px(g, 0, 0, VIEW_W, VIEW_H, 'rgba(8, 11, 20, 0.12)');
+    } else {
+      const shakeX = this.shake ? Math.round(Math.sin(this.time * 91) * this.shake) : 0;
+      const shakeY = this.shake ? Math.round(Math.cos(this.time * 77) * this.shake * 0.5) : 0;
+      g.save();
+      g.translate(shakeX, shakeY);
+      drawBackground(g, this.camera.x, this.time, this.camera.y);
+      g.save();
+      g.translate(-Math.round(this.camera.x), -Math.round(this.camera.y));
+      this.level.draw(g, this);
+      this.player.draw(g, this);
+      this.particles.draw(g);
+      g.restore();
+      drawForeground(g, this.camera.x, this.time, this.camera.y);
+      this.lighting.apply(g, this);
+      g.restore();
+    }
+    this.ui.draw(g, this);
+    if (this.flash > 0) {
+      g.fillStyle = `rgba(184, 74, 74, ${this.flash * 1.8})`;
+      g.fillRect(0, 0, VIEW_W, VIEW_H);
+    }
+    g.restore();
+  }
+
+  loop(timestamp) {
+    if (!this.lastTime) this.lastTime = timestamp;
+    const dt = Math.min(0.033, Math.max(0, (timestamp - this.lastTime) / 1000));
+    this.lastTime = timestamp;
+    this.update(dt);
+    this.render();
+    if (this.input) this.input.endFrame();
+    requestAnimationFrame(time => this.loop(time));
+  }
+
+  resize() {
+    const fit = Math.min(window.innerWidth / VIEW_W, window.innerHeight / VIEW_H);
+    const scale = fit >= 1 ? Math.floor(fit) : fit;
+    canvas.style.width = `${VIEW_W * scale}px`;
+    canvas.style.height = `${VIEW_H * scale}px`;
+  }
+}
+
+const game = new Game();
+game.input = new InputManager(game);
+window.addEventListener('resize', () => game.resize());
+game.resize();
+requestAnimationFrame(timestamp => game.loop(timestamp));
+</script>
+</body>
+</html>
