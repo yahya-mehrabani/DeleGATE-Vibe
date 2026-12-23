@@ -15,29 +15,35 @@ noscript { color: #f3e6c8; font: 16px monospace; }
 </style>
 </head>
 <body>
-<div id="game-shell"><canvas id="game" width="480" height="270" tabindex="0" aria-label="ASHENLIGHT, a pixel-art platformer"></canvas></div>
+<div id="game-shell"><canvas id="game" width="384" height="216" tabindex="0" aria-label="ASHENLIGHT, a pixel-art platformer"></canvas></div>
 <noscript>ASHENLIGHT needs JavaScript enabled.</noscript>
 <script>
 'use strict';
 
 const canvas = document.getElementById('game');
 const ctx = canvas.getContext('2d', { alpha: false });
-const VIEW_W = 480;
-const VIEW_H = 270;
+const VIEW_W = 384;
+const VIEW_H = 216;
 const TILE = 16;
 const SAVE_KEY = 'ashenlight-save-v1';
 const C = {
-  deep: '#101522',
-  night: '#1C2940',
+  deep: '#10131F',
+  night: '#1B2338',
   purple: '#302B46',
-  forest: '#314B43',
-  moss: '#667C52',
-  amber: '#F6C66A',
-  cream: '#F3E6C8',
-  red: '#C96C58',
-  ink: '#080b14',
-  moon: '#A9B4D0',
-  pale: '#D9D7E8'
+  forest: '#3F6B4F',
+  moss: '#78A35A',
+  amber: '#F2C14E',
+  cream: '#F4E6C8',
+  red: '#B84A4A',
+  ink: '#080B14',
+  moon: '#C5D1DF',
+  pale: '#FFF4D6',
+  steel: '#52647A',
+  steelLight: '#8B9AAA',
+  soil: '#4A3540',
+  soilLight: '#6B4A4A',
+  sky: '#28344F',
+  water: '#3B6F82'
 };
 
 ctx.imageSmoothingEnabled = false;
@@ -77,22 +83,295 @@ function pixelCircle(g, cx, cy, radius, color) {
 
 function glow(g, x, y, radius, color, strength = 0.16) {
   g.save();
-  for (let r = radius; r > 2; r -= 4) {
-    g.globalAlpha = strength * (1 - r / (radius + 4));
+  const rings = Math.max(2, Math.floor(radius / 6));
+  for (let i = 0; i < rings; i++) {
+    const r = Math.max(2, Math.round(radius * (1 - i / rings)));
+    g.globalAlpha = strength * (i + 1) / rings;
     pixelCircle(g, x, y, r, color);
   }
   g.restore();
 }
 
+const PIXEL_FONT = {
+  A: [0x0E, 0x11, 0x11, 0x1F, 0x11, 0x11, 0x11],
+  B: [0x1E, 0x11, 0x11, 0x1E, 0x11, 0x11, 0x1E],
+  C: [0x0E, 0x11, 0x10, 0x10, 0x10, 0x11, 0x0E],
+  D: [0x1E, 0x11, 0x11, 0x11, 0x11, 0x11, 0x1E],
+  E: [0x1F, 0x10, 0x10, 0x1E, 0x10, 0x10, 0x1F],
+  F: [0x1F, 0x10, 0x10, 0x1E, 0x10, 0x10, 0x10],
+  G: [0x0E, 0x11, 0x10, 0x17, 0x11, 0x11, 0x0F],
+  H: [0x11, 0x11, 0x11, 0x1F, 0x11, 0x11, 0x11],
+  I: [0x0E, 0x04, 0x04, 0x04, 0x04, 0x04, 0x0E],
+  J: [0x07, 0x02, 0x02, 0x02, 0x12, 0x12, 0x0C],
+  K: [0x11, 0x12, 0x14, 0x18, 0x14, 0x12, 0x11],
+  L: [0x10, 0x10, 0x10, 0x10, 0x10, 0x10, 0x1F],
+  M: [0x11, 0x1B, 0x15, 0x15, 0x11, 0x11, 0x11],
+  N: [0x11, 0x19, 0x15, 0x13, 0x11, 0x11, 0x11],
+  O: [0x0E, 0x11, 0x11, 0x11, 0x11, 0x11, 0x0E],
+  P: [0x1E, 0x11, 0x11, 0x1E, 0x10, 0x10, 0x10],
+  Q: [0x0E, 0x11, 0x11, 0x11, 0x15, 0x12, 0x0D],
+  R: [0x1E, 0x11, 0x11, 0x1E, 0x14, 0x12, 0x11],
+  S: [0x0F, 0x10, 0x10, 0x0E, 0x01, 0x01, 0x1E],
+  T: [0x1F, 0x04, 0x04, 0x04, 0x04, 0x04, 0x04],
+  U: [0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x0E],
+  V: [0x11, 0x11, 0x11, 0x11, 0x11, 0x0A, 0x04],
+  W: [0x11, 0x11, 0x11, 0x15, 0x15, 0x15, 0x0A],
+  X: [0x11, 0x11, 0x0A, 0x04, 0x0A, 0x11, 0x11],
+  Y: [0x11, 0x11, 0x0A, 0x04, 0x04, 0x04, 0x04],
+  Z: [0x1F, 0x01, 0x02, 0x04, 0x08, 0x10, 0x1F],
+  0: [0x0E, 0x11, 0x13, 0x15, 0x19, 0x11, 0x0E],
+  1: [0x04, 0x0C, 0x04, 0x04, 0x04, 0x04, 0x0E],
+  2: [0x0E, 0x11, 0x01, 0x02, 0x04, 0x08, 0x1F],
+  3: [0x1F, 0x02, 0x04, 0x02, 0x01, 0x11, 0x0E],
+  4: [0x02, 0x06, 0x0A, 0x12, 0x1F, 0x02, 0x02],
+  5: [0x1F, 0x10, 0x1E, 0x01, 0x01, 0x11, 0x0E],
+  6: [0x06, 0x08, 0x10, 0x1E, 0x11, 0x11, 0x0E],
+  7: [0x1F, 0x01, 0x02, 0x04, 0x08, 0x08, 0x08],
+  8: [0x0E, 0x11, 0x11, 0x0E, 0x11, 0x11, 0x0E],
+  9: [0x0E, 0x11, 0x11, 0x0F, 0x01, 0x02, 0x0C],
+  ' ': [0, 0, 0, 0, 0, 0, 0],
+  '.': [0, 0, 0, 0, 0, 0x0C, 0x0C],
+  ',': [0, 0, 0, 0, 0x0C, 0x04, 0x08],
+  ':': [0, 0x0C, 0x0C, 0, 0x0C, 0x0C, 0],
+  '/': [0x01, 0x01, 0x02, 0x04, 0x08, 0x10, 0x10],
+  '-': [0, 0, 0, 0x1F, 0, 0, 0],
+  '—': [0, 0, 0, 0x1F, 0, 0, 0],
+  '·': [0, 0, 0, 0x04, 0, 0, 0],
+  '?': [0x0E, 0x11, 0x01, 0x02, 0x04, 0, 0x04],
+  '!': [0x04, 0x04, 0x04, 0x04, 0x04, 0, 0x04],
+  "'": [0x04, 0x04, 0x08, 0, 0, 0, 0],
+  '+': [0, 0x04, 0x04, 0x1F, 0x04, 0x04, 0]
+};
+
 function label(g, value, x, y, size = 8, color = C.cream, align = 'center') {
+  const text = String(value).toUpperCase();
+  const scale = Math.max(1, Math.floor(size / 7));
+  const width = Math.max(0, text.length * 6 * scale - scale);
+  let startX = align === 'left' ? x : align === 'right' ? x - width : x - width / 2;
+  const startY = y - 3.5 * scale;
   g.save();
-  g.font = `bold ${size}px monospace`;
-  g.textAlign = align;
-  g.textBaseline = 'middle';
   g.fillStyle = color;
-  g.fillText(value, Math.round(x), Math.round(y));
+  for (const character of text) {
+    const glyph = PIXEL_FONT[character] || PIXEL_FONT['?'];
+    for (let row = 0; row < 7; row++) {
+      for (let column = 0; column < 5; column++) {
+        if (glyph[row] & (1 << (4 - column))) {
+          g.fillRect(Math.round(startX + column * scale), Math.round(startY + row * scale), scale, scale);
+        }
+      }
+    }
+    startX += 6 * scale;
+  }
   g.restore();
 }
+
+function spriteFromRows(rows, palette) {
+  const sprite = document.createElement('canvas');
+  sprite.width = rows[0].length;
+  sprite.height = rows.length;
+  const g = sprite.getContext('2d');
+  g.imageSmoothingEnabled = false;
+  for (let y = 0; y < rows.length; y++) {
+    for (let x = 0; x < rows[y].length; x++) {
+      const color = palette[rows[y][x]];
+      if (color) {
+        g.fillStyle = color;
+        g.fillRect(x, y, 1, 1);
+      }
+    }
+  }
+  return sprite;
+}
+
+function drawSprite(g, sprite, x, y, flip = false, alpha = 1) {
+  if (!sprite) return;
+  g.save();
+  g.imageSmoothingEnabled = false;
+  g.globalAlpha = alpha;
+  const dx = Math.round(x);
+  const dy = Math.round(y);
+  if (flip) {
+    g.translate(dx + sprite.width, dy);
+    g.scale(-1, 1);
+    g.drawImage(sprite, 0, 0);
+  } else {
+    g.drawImage(sprite, dx, dy);
+  }
+  g.restore();
+}
+
+function paint(rows, x, y, w, h, value) {
+  for (let yy = y; yy < y + h; yy++) {
+    for (let xx = x; xx < x + w; xx++) {
+      if (rows[yy] && xx >= 0 && xx < rows[yy].length) rows[yy][xx] = value;
+    }
+  }
+}
+
+function clearPixels(rows, x, y, w, h) {
+  paint(rows, x, y, w, h, '.');
+}
+
+function stamp(rows, x, y, source) {
+  for (let yy = 0; yy < source.length; yy++) {
+    for (let xx = 0; xx < source[yy].length; xx++) {
+      if (source[yy][xx] !== '.' && rows[y + yy] && x + xx >= 0 && x + xx < rows[y + yy].length) {
+        rows[y + yy][x + xx] = source[yy][xx];
+      }
+    }
+  }
+}
+
+function pixelSprite(width, height, palette, draw) {
+  const rows = Array.from({ length: height }, () => Array(width).fill('.'));
+  draw(rows);
+  return spriteFromRows(rows.map(row => row.join('')), palette);
+}
+
+const PLAYER_PALETTE = { K: C.ink, P: C.purple, D: C.night, S: C.steel, L: C.steelLight, W: C.cream, G: C.amber, O: C.red, M: C.moss };
+const PLAYER_BASE = [
+  '......KKKK......',
+  '.....KSSSSK.....',
+  '....KSLLLLSK....',
+  '....KSLWWLSK....',
+  '....KSSSSSSK....',
+  '...KKPPPPPPKK...',
+  '..KPPSSSSSSPPK..',
+  '..KPSSLLLLSSPK..',
+  '..KPSLLLLLLSPK..',
+  '..KPPSSSSSSPPK..',
+  '...KPPPPPPPPK...',
+  '...KPPGGGGPPK...',
+  '...KPPPPPPPPK...',
+  '..KPPPPPPPPPPK..',
+  '..KPPKPPPPKPPK..',
+  '..KPPK.KK.KPPK..',
+  '...KK..KK..KK...',
+  '...KSSK.KKSSK...',
+  '...KSSK.KKSSK...',
+  '...KLLK.KKLLK...',
+  '..KKLLKKKKLLKK..',
+  '..KSSSSKKSSSSK..',
+  '..KKKKKKKKKKKK..',
+  '................'
+];
+const LANTERN_ROWS = [
+  '..K..',
+  '.KGK.',
+  'KGGGK',
+  'KGWGK',
+  'KGWGK',
+  'KGGGK',
+  '.KKK.',
+  '.....'
+];
+
+function playerFrame(state, frame) {
+  if (state === 'death') {
+    return pixelSprite(16, 24, PLAYER_PALETTE, rows => {
+      const shift = frame - 1;
+      paint(rows, 2 + shift, 17, 12, 3, 'K');
+      paint(rows, 3 + shift, 16, 10, 3, 'P');
+      paint(rows, 4 + shift, 15, 8, 2, 'S');
+      paint(rows, 5 + shift, 14, 6, 2, 'L');
+      paint(rows, 3 + shift, 20, 4, 2, 'S');
+      paint(rows, 10 + shift, 20, 4, 2, 'S');
+      stamp(rows, 11 + shift, 14, LANTERN_ROWS);
+    });
+  }
+  const rows = PLAYER_BASE.map(row => row.split(''));
+  const moving = state === 'walk' || state === 'run';
+  const airborne = state === 'jump' || state === 'fall';
+  if (moving || airborne || state === 'land') {
+    clearPixels(rows, 2, 17, 12, 6);
+    if (airborne) {
+      paint(rows, 3, 18, 3, 3, 'K');
+      paint(rows, 10, 18, 3, 3, 'K');
+      paint(rows, 3, 19, 2, 2, 'S');
+      paint(rows, 11, 19, 2, 2, 'S');
+      paint(rows, 2, 21, 4, 2, 'K');
+      paint(rows, 10, 21, 4, 2, 'K');
+    } else if (state === 'land') {
+      paint(rows, 2, 18, 4, 3, 'K');
+      paint(rows, 10, 18, 4, 3, 'K');
+      paint(rows, 2, 21, 5, 2, 'S');
+      paint(rows, 9, 21, 5, 2, 'S');
+    } else {
+      const stride = state === 'run' ? 2 : 1;
+      const phase = frame % 2 ? stride : -stride;
+      paint(rows, 3 + phase, 17, 3, 4, 'K');
+      paint(rows, 3 + phase, 18, 2, 3, 'S');
+      paint(rows, 2 + phase, 21, 4, 2, 'K');
+      paint(rows, 10 - phase, 17, 3, 4, 'K');
+      paint(rows, 11 - phase, 18, 2, 3, 'S');
+      paint(rows, 10 - phase, 21, 4, 2, 'K');
+    }
+  }
+  if (state === 'run') paint(rows, 1, 12 + frame % 3, 3, 2, 'P');
+  if (state === 'hurt') {
+    paint(rows, 5, 3, 6, 2, 'O');
+    paint(rows, 2, 10, 3, 2, 'O');
+  }
+  const lanternY = state === 'interact' || state === 'attack' ? 6 : airborne ? 8 : 10;
+  stamp(rows, 11, lanternY, LANTERN_ROWS);
+  const palette = state === 'hurt' ? { ...PLAYER_PALETTE, W: C.red, L: C.red } : PLAYER_PALETTE;
+  return spriteFromRows(rows.map(row => row.join('')), palette);
+}
+
+const PLAYER_ATLAS = {};
+Object.entries({ idle: 4, walk: 6, run: 6, jump: 2, fall: 2, land: 2, interact: 2, attack: 2, hurt: 2, death: 4 }).forEach(([state, count]) => {
+  PLAYER_ATLAS[state] = Array.from({ length: count }, (_, frame) => playerFrame(state, frame));
+});
+
+const ICON_PALETTE = { K: C.ink, S: C.steel, L: C.steelLight, G: C.amber, W: C.cream, O: C.red, P: C.purple, N: C.night };
+const LANTERN_ICON_ON = spriteFromRows([
+  '..LLLL..',
+  '.L....L.',
+  '.LLLLLL.',
+  'KGGGGGGK',
+  'KGWWWWGK',
+  'KGWGGWGK',
+  'KGGGGGGK',
+  '.KGGGGK.',
+  '..KKKK..',
+  '...PP...',
+  '........'
+], ICON_PALETTE);
+const LANTERN_ICON_OFF = spriteFromRows([
+  '..SSSS..',
+  '.S....S.',
+  '.SSSSSS.',
+  'KNNNNNNK',
+  'KNNPPNNK',
+  'KNNPPNNK',
+  'KNNNNNNK',
+  '.KNNNNK.',
+  '..KKKK..',
+  '...PP...',
+  '........'
+], ICON_PALETTE);
+const SHARD_ICON = pixelSprite(6, 11, ICON_PALETTE, rows => {
+  paint(rows, 2, 0, 2, 1, 'W');
+  paint(rows, 1, 1, 4, 2, 'G');
+  paint(rows, 0, 3, 6, 3, 'G');
+  paint(rows, 1, 6, 4, 2, 'O');
+  paint(rows, 2, 8, 2, 2, 'G');
+  paint(rows, 2, 2, 1, 3, 'W');
+});
+const RELIC_ICON_ON = pixelSprite(12, 12, ICON_PALETTE, rows => {
+  paint(rows, 5, 0, 2, 12, 'G');
+  paint(rows, 0, 5, 12, 2, 'G');
+  paint(rows, 3, 3, 6, 6, 'K');
+  paint(rows, 4, 4, 4, 4, 'G');
+  paint(rows, 5, 5, 2, 2, 'W');
+});
+const RELIC_ICON_OFF = pixelSprite(12, 12, ICON_PALETTE, rows => {
+  paint(rows, 5, 0, 2, 12, 'P');
+  paint(rows, 0, 5, 12, 2, 'P');
+  paint(rows, 3, 3, 6, 6, 'K');
+  paint(rows, 4, 4, 4, 4, 'N');
+  paint(rows, 5, 5, 2, 2, 'P');
+});
 
 function formatTime(seconds) {
   const total = Math.max(0, Math.floor(seconds));
@@ -287,8 +566,8 @@ class LightingSystem {
   cut(x, y, radius) {
     const g = this.context;
     g.globalCompositeOperation = 'destination-out';
-    for (let r = radius; r > 2; r -= 4) {
-      g.globalAlpha = 0.1 + 0.32 * (1 - r / (radius + 4));
+    for (let r = radius; r > 2; r -= 6) {
+      g.globalAlpha = r > radius * 0.55 ? 0.18 : 0.42;
       pixelCircle(g, x, y, r, '#000000');
     }
     g.globalAlpha = 1;
@@ -296,28 +575,31 @@ class LightingSystem {
 
   apply(g, game) {
     const light = this.context;
-    const camera = game.camera.x;
+    const cameraX = game.camera.x;
+    const cameraY = game.camera.y;
     light.globalCompositeOperation = 'source-over';
     light.globalAlpha = 1;
     light.clearRect(0, 0, VIEW_W, VIEW_H);
-    light.fillStyle = 'rgba(5, 8, 18, 0.48)';
+    light.fillStyle = 'rgba(5, 8, 18, 0.44)';
     light.fillRect(0, 0, VIEW_W, VIEW_H);
     const lights = [];
     const player = game.player;
-    lights.push({ x: player.x + player.w / 2 + player.direction * 7 - camera, y: player.y + 9, r: 66 });
+    lights.push({ x: player.x + player.w / 2 + player.direction * 7 - cameraX, y: player.y + 9 - cameraY, r: 62 });
     for (const shard of game.level.shards) {
-      if (!shard.collected && Math.abs(shard.x - camera - VIEW_W / 2) < VIEW_W) lights.push({ x: shard.x - camera, y: shard.y, r: 15 });
+      if (!shard.collected && Math.abs(shard.x - cameraX - VIEW_W / 2) < VIEW_W && Math.abs(shard.y - cameraY - VIEW_H / 2) < VIEW_H) {
+        lights.push({ x: shard.x - cameraX, y: shard.y - cameraY, r: 14 });
+      }
     }
-    if (!game.level.relic.collected) lights.push({ x: game.level.relic.x - camera, y: game.level.relic.y, r: 24 });
-    if (game.level.checkpoint.active) lights.push({ x: game.level.checkpoint.x - camera, y: game.level.checkpoint.y - 18, r: 30 });
-    if (game.level.switch.active) lights.push({ x: game.level.switch.x - camera, y: game.level.switch.y - 10, r: 20 });
-    if (game.level.gate.open) lights.push({ x: game.level.gate.x + 16 - camera, y: game.level.gate.y + 48, r: 30 });
+    if (!game.level.relic.collected) lights.push({ x: game.level.relic.x - cameraX, y: game.level.relic.y - cameraY, r: 22 });
+    if (game.level.checkpoint.active) lights.push({ x: game.level.checkpoint.x - cameraX, y: game.level.checkpoint.y - 18 - cameraY, r: 28 });
+    if (game.level.switch.active) lights.push({ x: game.level.switch.x - cameraX, y: game.level.switch.y - 10 - cameraY, r: 20 });
+    if (game.level.gate.open) lights.push({ x: game.level.gate.x + 16 - cameraX, y: game.level.gate.y + 48 - cameraY, r: 28 });
     for (const item of lights) this.cut(item.x, item.y, item.r);
     light.globalCompositeOperation = 'source-over';
     light.globalAlpha = 1;
     g.drawImage(this.canvas, 0, 0);
     g.save();
-    for (const item of lights) glow(g, item.x, item.y, item.r * 0.55, C.amber, 0.055);
+    for (const item of lights) glow(g, item.x, item.y, item.r * 0.45, C.amber, 0.04);
     g.restore();
   }
 }
@@ -326,101 +608,104 @@ class Camera {
   constructor(level) {
     this.level = level;
     this.x = 0;
-    this.y = 0;
+    this.y = clamp(level.height - VIEW_H, 0, level.height - VIEW_H);
   }
 
   update(dt, player) {
-    const target = clamp(player.x + player.w / 2 - VIEW_W / 2 + player.direction * 18, 0, this.level.width - VIEW_W);
-    this.x = lerp(this.x, target, Math.min(1, dt * 7));
+    const targetX = clamp(player.x + player.w / 2 - VIEW_W / 2 + player.direction * 18, 0, this.level.width - VIEW_W);
+    const targetY = clamp(player.centerY - VIEW_H * 0.58, 0, this.level.height - VIEW_H);
+    this.x = Math.round(lerp(this.x, targetX, Math.min(1, dt * 7)));
+    this.y = Math.round(lerp(this.y, targetY, Math.min(1, dt * 7)));
     this.x = clamp(this.x, 0, this.level.width - VIEW_W);
+    this.y = clamp(this.y, 0, this.level.height - VIEW_H);
   }
 }
 
 function drawAdventurer(g, centerX, bottomY, direction, state, frame, time, alpha = 1) {
-  g.save();
-  g.translate(Math.round(centerX), Math.round(bottomY));
-  g.scale(direction, 1);
-  g.globalAlpha = alpha;
-  const idleBob = state === 'idle' && frame % 2 ? 1 : 0;
-  const walk = state === 'walk' || state === 'run' ? (frame % 2 ? 1 : -1) : 0;
-  const run = state === 'run' ? 1 : 0;
-  const airborne = state === 'jump' || state === 'fall';
-  const landing = state === 'land' ? 2 : 0;
-  const dead = state === 'death';
-  const crouch = dead ? Math.min(10, frame * 3) : landing;
-  const cloakSway = state === 'run' ? -2 : walk;
-  const lanternSway = state === 'idle' ? (frame % 2) : airborne ? -2 : walk;
-  const y = idleBob + crouch;
-
-  if (!dead) px(g, -6, 0, 12, 2, 'rgba(8, 11, 20, 0.45)');
-  px(g, -5 + walk, -6 + y, 3, Math.max(2, 6 - crouch), C.ink);
-  px(g, 2 - walk, -6 + y, 3, Math.max(2, 6 - crouch), C.ink);
-  px(g, -6 + walk, -2 + y, 4, 2, C.purple);
-  px(g, 2 - walk, -2 + y, 4, 2, C.purple);
-  if (airborne) {
-    px(g, -7, -7 + y, 4, 3, C.purple);
-    px(g, 4, -8 + y, 4, 3, C.purple);
-  }
-
-  px(g, -7 + cloakSway, -17 + y, 13, Math.max(3, 12 - crouch), C.ink);
-  px(g, -6 + cloakSway, -18 + y, 11, Math.max(3, 12 - crouch), C.purple);
-  px(g, -5 + cloakSway, -16 + y, 8, Math.max(2, 9 - crouch), C.night);
-  px(g, -8 + cloakSway, -12 + y, 4, 6, C.purple);
-  px(g, -9 + cloakSway, -8 + y, 5, 3, C.ink);
-  px(g, -4 + cloakSway, -17 + y, 2, 8, C.forest);
-  px(g, 3 + cloakSway, -15 + y, 2, 7, C.moss);
-  px(g, -5 + cloakSway, -7 + y, 10, 2, C.ink);
-  px(g, -3 + cloakSway, -7 + y, 2, 2, C.amber);
-
-  px(g, -5, -24 + y, 10, 7, C.ink);
-  px(g, -4, -23 + y, 8, 6, C.purple);
-  px(g, -3, -22 + y, 6, 4, C.night);
-  px(g, -2, -20 + y, 5, 4, C.ink);
-  px(g, 1, -19 + y, 2, 2, C.cream);
-  px(g, -4, -24 + y, 5, 1, C.moss);
-  px(g, -6, -20 + y, 2, 4, C.purple);
-
-  const armY = state === 'interact' ? -16 : -14;
-  px(g, 3, armY + y, 5, 3, C.purple);
-  px(g, 6, armY + 1 + y, 3, 2, C.moss);
-  const lanternX = 8 + lanternSway;
-  const lanternY = -10 + y + (state === 'interact' ? -5 : 0);
-  px(g, lanternX - 1, lanternY - 4, 4, 2, C.ink);
-  px(g, lanternX, lanternY - 2, 3, 2, C.amber);
-  px(g, lanternX - 1, lanternY, 5, 6, C.ink);
-  px(g, lanternX, lanternY + 1, 3, 4, C.amber);
-  px(g, lanternX + 1, lanternY + 1, 1, 3, C.cream);
-  px(g, lanternX - 1, lanternY + 6, 5, 1, C.purple);
-  if (run) px(g, -10 + cloakSway, -14 + y, 4, 2, C.purple);
-  g.restore();
+  const frames = PLAYER_ATLAS[state] || PLAYER_ATLAS.idle;
+  const sprite = frames[frame % frames.length];
+  px(g, centerX - 6, bottomY - 1, 12, 2, 'rgba(8, 11, 20, 0.35)');
+  drawSprite(g, sprite, centerX - 8, bottomY - 24, direction < 0, alpha);
 }
 
 function drawLanternIcon(g, x, y, lit = true, scale = 1) {
-  const color = lit ? C.amber : C.purple;
-  px(g, x + 2 * scale, y, 4 * scale, scale, C.ink);
-  px(g, x + scale, y + scale, 6 * scale, 2 * scale, C.purple);
-  px(g, x, y + 3 * scale, 8 * scale, 7 * scale, C.ink);
-  px(g, x + scale, y + 3 * scale, 6 * scale, 6 * scale, color);
-  px(g, x + 2 * scale, y + 4 * scale, 2 * scale, 3 * scale, lit ? C.cream : C.night);
-  px(g, x, y + 10 * scale, 8 * scale, scale, C.purple);
+  drawSprite(g, lit ? LANTERN_ICON_ON : LANTERN_ICON_OFF, x, y);
 }
 
 function drawShardIcon(g, x, y, scale = 1) {
-  px(g, x + 2 * scale, y, 2 * scale, 2 * scale, C.cream);
-  px(g, x + scale, y + 2 * scale, 4 * scale, 3 * scale, C.amber);
-  px(g, x, y + 5 * scale, 6 * scale, 2 * scale, C.amber);
-  px(g, x + scale, y + 7 * scale, 4 * scale, 2 * scale, C.red);
-  px(g, x + 2 * scale, y + 9 * scale, 2 * scale, 2 * scale, C.amber);
+  drawSprite(g, SHARD_ICON, x, y);
 }
 
 function drawRelicIcon(g, x, y, active = true) {
-  const color = active ? C.amber : C.purple;
-  pixelCircle(g, x + 6, y + 6, 5, C.ink);
-  pixelCircle(g, x + 6, y + 6, 3, color);
-  px(g, x + 5, y, 2, 12, color);
-  px(g, x, y + 5, 12, 2, color);
-  px(g, x + 5, y + 5, 2, 2, active ? C.cream : C.night);
+  drawSprite(g, active ? RELIC_ICON_ON : RELIC_ICON_OFF, x, y);
 }
+
+const ENEMY_PALETTE = { K: C.ink, P: C.purple, N: C.night, S: C.steel, L: C.steelLight, W: C.pale, R: C.red, G: C.amber, M: C.moss };
+
+function shadowFrame(frame, mode = 'move') {
+  return pixelSprite(20, 16, ENEMY_PALETTE, rows => {
+    const bob = mode === 'move' ? frame % 2 : 0;
+    const y = 2 + bob;
+    paint(rows, 6, y, 8, 2, 'K');
+    paint(rows, 4, y + 2, 12, 4, 'K');
+    paint(rows, 5, y + 2, 10, 3, mode === 'hurt' ? 'R' : 'P');
+    paint(rows, 7, y + 1, 6, 2, 'N');
+    paint(rows, 3, y + 4, 3, 3, 'K');
+    paint(rows, 14, y + 3, 3, 3, 'K');
+    paint(rows, 5, y + 5, 2, 2, mode === 'hurt' ? 'R' : 'W');
+    paint(rows, 13, y + 5, 2, 2, mode === 'hurt' ? 'R' : 'W');
+    paint(rows, 6, y + 6, 2, 2, 'K');
+    paint(rows, 12, y + 6, 2, 2, 'K');
+    const tendril = frame % 2;
+    paint(rows, 4 + tendril, y + 8, 3, 4, 'K');
+    paint(rows, 9, y + 8, 3, 5 - tendril, 'K');
+    paint(rows, 14 - tendril, y + 8, 3, 4, 'K');
+    paint(rows, 2 + tendril, y + 11, 4, 2, 'P');
+    paint(rows, 14, y + 12, 4, 2, 'P');
+    if (mode === 'death') {
+      clearPixels(rows, 0, 0, 20, 16);
+      paint(rows, 3, 11, 14, 3, 'K');
+      paint(rows, 5, 9, 10, 3, 'P');
+      paint(rows, 6, 10, 2, 1, 'R');
+      paint(rows, 12, 10, 2, 1, 'R');
+    }
+  });
+}
+
+function crawlerFrame(frame, mode = 'move') {
+  return pixelSprite(14, 10, ENEMY_PALETTE, rows => {
+    if (mode === 'death') {
+      paint(rows, 2, 7, 10, 2, 'K');
+      paint(rows, 4, 6, 6, 2, 'P');
+      paint(rows, 5, 7, 1, 1, 'R');
+      paint(rows, 8, 7, 1, 1, 'R');
+      return;
+    }
+    paint(rows, 3, 2, 8, 2, 'K');
+    paint(rows, 2, 3, 10, 4, 'K');
+    paint(rows, 3, 3, 8, 3, mode === 'hurt' ? 'R' : 'P');
+    paint(rows, 4, 2, 6, 1, 'M');
+    paint(rows, 4, 4, 2, 2, 'R');
+    paint(rows, 8, 4, 2, 2, 'R');
+    paint(rows, 1, 5, 3, 2, 'K');
+    paint(rows, 10, 5, 3, 2, 'K');
+    const step = frame % 2;
+    paint(rows, 2 + step, 7, 3, 2 + step, 'K');
+    paint(rows, 9 - step, 7, 3, 3 - step, 'K');
+    paint(rows, 0, 6, 2, 2, 'P');
+    paint(rows, 12, 6, 2, 2, 'P');
+  });
+}
+
+function enemyAnimation(type) {
+  const make = frame => type === 'shadow' ? shadowFrame(frame) : crawlerFrame(frame);
+  const move = Array.from({ length: 4 }, (_, frame) => make(frame));
+  const hurt = Array.from({ length: 2 }, (_, frame) => type === 'shadow' ? shadowFrame(frame, 'hurt') : crawlerFrame(frame, 'hurt'));
+  const death = Array.from({ length: 4 }, (_, frame) => type === 'shadow' ? shadowFrame(frame, 'death') : crawlerFrame(frame, 'death'));
+  return { idle: move.slice(0, 2), move, hurt, death };
+}
+
+const ENEMY_ATLAS = { shadow: enemyAnimation('shadow'), crawler: enemyAnimation('crawler') };
 
 class Enemy {
   constructor(type, x, y, minX, maxX) {
@@ -468,37 +753,157 @@ class Enemy {
   }
 
   draw(g) {
-    if (this.type === 'shadow') {
-      const bob = Math.round(Math.sin(this.anim * 3) * 2);
-      const x = Math.round(this.x + this.w / 2);
-      const y = Math.round(this.y + this.h / 2 + bob);
-      pixelCircle(g, x, y, 8, C.ink);
-      pixelCircle(g, x - 2, y - 2, 6, C.purple);
-      px(g, x - 9, y - 5, 4, 3, C.ink);
-      px(g, x + 6, y - 7, 4, 3, C.ink);
-      px(g, x - 7, y + 5, 3, 7, C.ink);
-      px(g, x + 3, y + 5, 3, 9, C.ink);
-      px(g, x - 11, y + 9, 5, 2, C.purple);
-      px(g, x + 7, y + 11, 5, 2, C.purple);
-      px(g, x - 5, y - 3, 3, 3, C.pale);
-      px(g, x + 3, y - 3, 3, 3, C.pale);
-      px(g, x - 4, y - 2, 1, 1, C.cream);
-      px(g, x + 4, y - 2, 1, 1, C.cream);
-    } else {
-      const step = Math.floor(this.anim * 8) % 2;
-      const x = Math.round(this.x);
-      const y = Math.round(this.y);
-      px(g, x + 2, y + 3, 10, 6, C.ink);
-      px(g, x + 3, y + 2, 8, 5, C.purple);
-      px(g, x + 4, y + 1, 6, 2, C.forest);
-      px(g, x + 1, y + 7, 3, 2 + step, C.ink);
-      px(g, x + 10, y + 7, 3, 3 - step, C.ink);
-      px(g, x, y + 5, 3, 2, C.purple);
-      px(g, x + 11, y + 5, 3, 2, C.purple);
-      px(g, x + 4, y + 3, 2, 2, C.red);
-      px(g, x + 9, y + 3, 2, 2, C.red);
-    }
+    const animations = ENEMY_ATLAS[this.type];
+    const state = this.visualState || 'move';
+    const frames = animations[state] || animations.move;
+    const frame = Math.floor(this.anim * 7) % frames.length;
+    const bob = this.type === 'shadow' ? Math.round(Math.sin(this.anim * 3)) : 0;
+    drawSprite(g, frames[frame], this.x, this.y + bob, this.dir < 0);
   }
+}
+
+const TILE_PALETTE = { K: C.ink, D: C.soil, O: C.soilLight, S: C.steel, L: C.steelLight, G: C.forest, M: C.moss, B: C.purple, N: C.night, W: C.cream, R: C.red };
+const TILE_SOURCES = {
+  grass: [
+    'GMMGMMGMMGMMGMMG', 'GGGGMGGGGMGGGGMG', 'GGGMGGGGMGGGGMGG', 'GGMGGGGMGGGGMGGG',
+    'DDODDDDDDDDDDDDD', 'DDDDDDDDDDDDDDDD', 'DDDODDDDDDDDDDDD', 'DDDDDDDDDDDDDDDD',
+    'DDDDODDDDDDDDLDD', 'DDDDDDDDDDLDDDDD', 'DDDDDODLDDDDDDDD', 'DDDDLDDDDDDDDDDD',
+    'DLDDDDODDDDDDDDD', 'DDDDDDDDDDDDDDDD', 'DDDDDDDODDDDDDDD', 'DDDDDDDDDDDDDDDD'
+  ],
+  dirt: [
+    'ODDDDDDDDDDDDDDD', 'DDDDDDDDDDDDDDDD', 'DDDDDDDDDDDODDDL', 'DDDDDODDDDDDDDLD',
+    'DDDDDDDDDDDDDLDD', 'DDDDDDDDDDDDLDDD', 'DDDDDDDDDDOLDDDD', 'DDDDODDDDDLDDDDD',
+    'DDDDDDDDDLDDDDDD', 'DDDDDDDDLDDDDDDO', 'DDDDDDDLDODDDDDD', 'DDDODDLDDDDDDDDD',
+    'DDDDDLDDDDDDDDDD', 'DDDDLDDDDDDDDDOD', 'DDDLDDDDODDDDDDD', 'DDODDDDDDDDDDDDD'
+  ],
+  stone: [
+    'KSSSSSSSKSSSSLSS', 'KSSSSSSSKSSSLSSS', 'KSSSSSSSKSSLSSSS', 'KKKKKKKKKKKKKKKK',
+    'SSSSKSSSSLSSKSSS', 'SSSSKSSSLSSSKSSS', 'SSSSKSSLSSSSKSSS', 'KKKKKKKKKKKKKKKK',
+    'KSSSSLSSKSSSSSSS', 'KSSSLSSSKSSSSSSS', 'KSSLSSSSKSSSSSSS', 'KKKKKKKKKKKKKKKK',
+    'SLSSKSSSSSSSKSLS', 'LSSSKSSSSSSSKLSS', 'SSSSKSSSSSSSKSSS', 'KKKKKKKKKKKKKKKK'
+  ],
+  brick: [
+    'KBBBBBBBKBBBBLBB', 'KBBBBBBBKBBBLBBB', 'KBBBBBBBKBBLBBBB', 'KKKKKKKKKKKKKKKK',
+    'BBBBKBBBBLBBKBBB', 'BBBBKBBBLBBBKBBB', 'BBBBKBBLBBBBKBBB', 'KKKKKKKKKKKKKKKK',
+    'KBBBBLBBKBBBBBBB', 'KBBBLBBBKBBBBBBB', 'KBBLBBBBKBBBBBBB', 'KKKKKKKKKKKKKKKK',
+    'BLBBKBBBBBBBKBLB', 'LBBBKBBBBBBBKLBB', 'BBBBKBBBBBBBKBBB', 'KKKKKKKKKKKKKKKK'
+  ],
+  underground: [
+    'SNNNNNNNNNNNNNNN', 'NNNNNNNNNNNNNNNN', 'NNNNNNNSNNNNNNNN', 'NNNNNNNNNNNNNNNN',
+    'NNNNNNNNNNNNNNSM', 'NNSNNNNNNNNNNNMN', 'NNNNNNNNNNNNNMNN', 'NNNNNNNNNSNNMNNN',
+    'NNNNNNNNNNNMNNNN', 'NNNNNNNNNNMNNNNN', 'NNNNSNNNNMNNNNNN', 'NNNNNNNNMNNNNNNN',
+    'NNNNNNNMNNNSNNNN', 'NNNNNNMNNNNNNNNN', 'NNNNNMNNNNNNNNNN', 'NNNNMNSNNNNNNNNN'
+  ]
+};
+const TILE_CACHE = new Map();
+
+function tileSprite(kind, mask, variant) {
+  const variation = Math.floor(variant * 4);
+  const key = `${kind}:${mask}:${variation}`;
+  if (TILE_CACHE.has(key)) return TILE_CACHE.get(key);
+  const rows = TILE_SOURCES[kind].map(row => row.split(''));
+  if (mask & 1) paint(rows, 0, 0, 1, 16, 'K');
+  if (mask & 2) paint(rows, 15, 0, 1, 16, 'K');
+  if ((mask & 4) && kind !== 'grass') paint(rows, 0, 0, 16, 1, 'L');
+  if (mask & 8) paint(rows, 0, 15, 16, 1, 'K');
+  if (variation === 3 && kind === 'grass') {
+    paint(rows, 11, 0, 2, 2, 'W');
+    paint(rows, 10, 2, 4, 1, 'R');
+    paint(rows, 12, 3, 1, 2, 'M');
+  } else if (variation === 2 && kind !== 'grass') {
+    paint(rows, 4, 5, 1, 4, 'K');
+    paint(rows, 5, 8, 3, 1, 'K');
+  }
+  const sprite = spriteFromRows(rows.map(row => row.join('')), TILE_PALETTE);
+  TILE_CACHE.set(key, sprite);
+  return sprite;
+}
+
+const OBJECT_PALETTE = { ...ICON_PALETTE, D: C.soil, M: C.moss, N: C.night };
+const SHARD_SPRITES = Array.from({ length: 4 }, (_, frame) => pixelSprite(9, 12, OBJECT_PALETTE, rows => {
+  const shift = frame % 2;
+  paint(rows, 4, 0, 1, 2, 'W');
+  paint(rows, 3 - shift, 2, 3, 2, 'G');
+  paint(rows, 2, 4, 5, 3, 'G');
+  paint(rows, 3, 7, 3, 2, 'O');
+  paint(rows, 4, 9, 1, 2, 'G');
+  paint(rows, 4, 2, 1, 4, 'W');
+}));
+const RELIC_SPRITES = Array.from({ length: 4 }, (_, frame) => pixelSprite(20, 20, OBJECT_PALETTE, rows => {
+  const pulse = frame % 2;
+  paint(rows, 9, 1, 2, 18, 'G');
+  paint(rows, 1, 9, 18, 2, 'G');
+  paint(rows, 5, 5, 10, 10, 'K');
+  paint(rows, 6 + pulse, 6, 8 - pulse * 2, 8 - pulse * 2, 'G');
+  paint(rows, 8, 8, 4, 4, 'P');
+  paint(rows, 9, 9, 2, 2, 'W');
+}));
+const CHECKPOINT_SPRITES = [false, true].map(active => pixelSprite(28, 36, OBJECT_PALETTE, rows => {
+  paint(rows, 0, 32, 28, 4, 'K');
+  paint(rows, 2, 28, 24, 4, 'P');
+  paint(rows, 3, 6, 5, 22, 'K');
+  paint(rows, 20, 6, 5, 22, 'K');
+  paint(rows, 6, 2, 16, 5, 'P');
+  paint(rows, 8, 7, 12, 21, 'N');
+  paint(rows, 10, 10, 8, 18, active ? 'G' : 'P');
+  paint(rows, 13, 8, 2, 20, active ? 'W' : 'M');
+  paint(rows, 9, 15, 10, 2, active ? 'W' : 'M');
+  paint(rows, 5, 4, 18, 2, 'M');
+}));
+const SWITCH_SPRITES = [false, true].map(active => pixelSprite(16, 16, OBJECT_PALETTE, rows => {
+  paint(rows, 1, 1, 14, 14, 'K');
+  paint(rows, 3, 3, 10, 10, 'P');
+  paint(rows, 5, 5, 6, 6, active ? 'G' : 'N');
+  paint(rows, 7, 6, 2, 5, active ? 'W' : 'M');
+  paint(rows, 5, 8, 6, 2, active ? 'W' : 'M');
+}));
+const GATE_SPRITES = [false, true].map(open => pixelSprite(40, 96, OBJECT_PALETTE, rows => {
+  paint(rows, 0, 8, 40, 88, 'K');
+  paint(rows, 4, 12, 6, 84, 'P');
+  paint(rows, 30, 12, 6, 84, 'P');
+  paint(rows, 8, 4, 24, 10, 'P');
+  paint(rows, 12, 0, 16, 5, 'M');
+  paint(rows, 11, 14, 18, 82, open ? 'G' : 'N');
+  if (open) {
+    paint(rows, 15, 18, 10, 78, 'W');
+    paint(rows, 18, 18, 4, 78, 'G');
+  } else {
+    paint(rows, 18, 30, 4, 26, 'P');
+    paint(rows, 14, 38, 12, 4, 'P');
+    paint(rows, 19, 62, 2, 2, 'R');
+  }
+  paint(rows, 2, 94, 36, 2, 'M');
+}));
+const SPIKE_SPRITE = pixelSprite(16, 8, OBJECT_PALETTE, rows => {
+  paint(rows, 1, 6, 14, 2, 'P');
+  paint(rows, 3, 3, 4, 3, 'L');
+  paint(rows, 4, 1, 2, 3, 'W');
+  paint(rows, 10, 3, 4, 3, 'L');
+  paint(rows, 11, 1, 2, 3, 'W');
+});
+const WISP_SPRITES = Array.from({ length: 4 }, (_, frame) => pixelSprite(12, 12, OBJECT_PALETTE, rows => {
+  const shift = frame % 2;
+  paint(rows, 3, 2, 6, 6, 'K');
+  paint(rows, 4, 3, 4, 4, 'R');
+  paint(rows, 5, 4, 2, 2, 'W');
+  paint(rows, 1 + shift, 5, 3, 2, 'P');
+  paint(rows, 8 - shift, 7, 3, 2, 'P');
+  paint(rows, 4, 8, 2, 3, 'K');
+  paint(rows, 7, 8, 2, 2, 'K');
+}));
+const PLATFORM_CACHE = new Map();
+function platformSprite(width) {
+  if (PLATFORM_CACHE.has(width)) return PLATFORM_CACHE.get(width);
+  const sprite = pixelSprite(width, 13, OBJECT_PALETTE, rows => {
+    paint(rows, 0, 0, width, 8, 'K');
+    paint(rows, 0, 1, width, 2, 'M');
+    paint(rows, 1, 3, width - 2, 4, 'P');
+    for (let x = 4; x < width - 2; x += 8) paint(rows, x, 3, 1, 4, 'K');
+    paint(rows, 3, 8, 3, 5, 'K');
+    paint(rows, width - 6, 8, 3, 5, 'K');
+  });
+  PLATFORM_CACHE.set(width, sprite);
+  return sprite;
 }
 
 class Level {
@@ -629,147 +1034,68 @@ class Level {
   }
 
   drawTile(g, x, y, type) {
-    const worldX = x * TILE;
-    const worldY = y * TILE;
-    const variant = hash(x, y);
-    px(g, worldX, worldY, TILE, TILE, C.ink);
-    px(g, worldX + 1, worldY + 1, 14, 14, type === 1 ? C.purple : C.night);
-    px(g, worldX + 2, worldY + 5, 12, 1, C.ink);
-    px(g, worldX + 2, worldY + 11, 12, 1, C.ink);
-    px(g, worldX + 7 + (variant > 0.5 ? 2 : 0), worldY + 1, 1, 4, C.ink);
-    px(g, worldX + 4, worldY + 6, 1, 5, C.ink);
-    px(g, worldX + 11, worldY + 12, 1, 3, C.ink);
-    px(g, worldX + 2, worldY + 2, 5, 1, C.forest);
-    if (variant > 0.72) px(g, worldX + 12, worldY + 7, 2, 2, C.moss);
-    if (this.get(x, y - 1) === 0) {
-      px(g, worldX, worldY, 16, 4, C.forest);
-      px(g, worldX, worldY, 16, 1, C.moss);
-      px(g, worldX + 2, worldY + 3, 4, 2, C.forest);
-      px(g, worldX + 10, worldY + 3, 5, 2, C.forest);
-      if (variant > 0.42) px(g, worldX + 3 + Math.floor(variant * 8), worldY - 2, 2, 2, C.moss);
-      if (variant > 0.78) {
-        px(g, worldX + 12, worldY - 5, 2, 5, C.cream);
-        px(g, worldX + 10, worldY - 3, 6, 2, C.red);
-        px(g, worldX + 11, worldY - 4, 4, 1, C.amber);
-      }
-    }
-    if (variant > 0.82 && this.get(x, y - 1) !== 0) {
-      px(g, worldX + 1, worldY + 4, 2, 7, C.forest);
-      px(g, worldX + 3, worldY + 8, 2, 3, C.moss);
-    }
+    const above = this.get(x, y - 1) === 0;
+    const mask = (this.solid(x - 1, y) ? 0 : 1) | (this.solid(x + 1, y) ? 0 : 2) | (above ? 4 : 0) | (this.solid(x, y + 1) ? 0 : 8);
+    const kind = type === 1 ? (above ? 'grass' : 'dirt') : y >= 12 ? 'underground' : hash(x, y) > 0.86 ? 'brick' : 'stone';
+    drawSprite(g, tileSprite(kind, mask, hash(x, y)), x * TILE, y * TILE);
   }
 
   drawPlatform(g, platform) {
-    const x = Math.round(platform.x);
-    const y = Math.round(platform.y);
-    px(g, x - 1, y - 1, platform.w + 2, platform.h + 2, C.ink);
-    px(g, x, y, platform.w, platform.h, C.purple);
-    px(g, x, y, platform.w, 2, C.moss);
-    for (let i = 4; i < platform.w; i += 8) px(g, x + i, y + 2, 1, platform.h - 2, C.ink);
-    px(g, x + 3, y + platform.h, 3, 5, C.ink);
-    px(g, x + platform.w - 6, y + platform.h, 3, 5, C.ink);
+    drawSprite(g, platformSprite(platform.w), platform.x, platform.y);
   }
 
   drawSpikes(g, hazard) {
-    const x = Math.round(hazard.x);
-    const y = Math.round(hazard.y);
-    for (let i = 0; i < hazard.w; i += 8) {
-      px(g, x + i + 2, y + 2, 4, 4, C.pale);
-      px(g, x + i + 3, y, 2, 4, C.cream);
-      px(g, x + i + 1, y + 5, 6, 1, C.purple);
-    }
+    for (let x = 0; x < hazard.w; x += 16) drawSprite(g, SPIKE_SPRITE, hazard.x + x, hazard.y - 2);
   }
 
   drawWisp(g, hazard) {
-    const x = Math.round(hazard.x + hazard.w / 2);
-    const y = Math.round(hazard.y + hazard.h / 2);
-    glow(g, x, y, 14, C.red, 0.12);
-    pixelCircle(g, x, y, 5, C.ink);
-    pixelCircle(g, x, y, 3, C.red);
-    px(g, x - 1, y - 1, 2, 2, C.cream);
-    px(g, x - 8, y - 1, 3, 2, C.purple);
-    px(g, x + 5, y + 2, 3, 2, C.purple);
+    const frame = Math.abs(Math.floor(this.time * 8 + hazard.phase)) % WISP_SPRITES.length;
+    const x = hazard.x + hazard.w / 2;
+    const y = hazard.y + hazard.h / 2;
+    glow(g, x, y, 12, C.red, 0.1);
+    drawSprite(g, WISP_SPRITES[frame], x - 6, y - 6);
   }
 
   drawCheckpoint(g) {
-    const x = Math.round(this.checkpoint.x);
-    const y = this.checkpoint.y;
     const active = this.checkpoint.active;
-    px(g, x - 13, y - 4, 26, 4, C.ink);
-    px(g, x - 11, y - 8, 22, 4, C.purple);
-    px(g, x - 10, y - 30, 5, 22, C.ink);
-    px(g, x + 5, y - 30, 5, 22, C.ink);
-    px(g, x - 8, y - 33, 16, 5, C.purple);
-    px(g, x - 6, y - 28, 12, 20, active ? C.forest : C.night);
-    px(g, x - 4, y - 25, 8, 17, active ? C.amber : C.purple);
-    px(g, x - 1, y - 23, 2, 13, active ? C.cream : C.moss);
-    px(g, x - 5, y - 19, 10, 2, active ? C.cream : C.moss);
-    if (active) glow(g, x, y - 18, 20, C.amber, 0.15);
+    drawSprite(g, CHECKPOINT_SPRITES[active ? 1 : 0], this.checkpoint.x - 14, this.checkpoint.y - 36);
+    if (active) glow(g, this.checkpoint.x, this.checkpoint.y - 18, 20, C.amber, 0.13);
   }
 
   drawSwitch(g) {
-    const x = Math.round(this.switch.x);
-    const y = this.switch.y;
-    px(g, x - 8, y - 15, 16, 15, C.ink);
-    px(g, x - 6, y - 13, 12, 12, C.purple);
-    px(g, x - 4, y - 11, 8, 8, this.switch.active ? C.amber : C.night);
-    px(g, x - 1, y - 9, 2, 5, this.switch.active ? C.cream : C.moss);
-    px(g, x - 3, y - 7, 6, 2, this.switch.active ? C.cream : C.moss);
+    drawSprite(g, SWITCH_SPRITES[this.switch.active ? 1 : 0], this.switch.x - 8, this.switch.y - 16);
   }
 
   drawGate(g) {
-    const x = this.gate.x;
-    const y = this.gate.y;
-    const open = this.gate.open;
-    px(g, x - 4, y + 8, 40, 88, C.ink);
-    px(g, x, y + 12, 6, 84, C.purple);
-    px(g, x + 26, y + 12, 6, 84, C.purple);
-    px(g, x + 4, y + 4, 24, 10, C.purple);
-    px(g, x + 8, y, 16, 5, C.forest);
-    px(g, x + 7, y + 14, 18, 82, open ? C.amber : C.night);
-    if (open) {
-      px(g, x + 11, y + 18, 10, 78, C.cream);
-      px(g, x + 14, y + 18, 4, 78, C.amber);
-      glow(g, x + 16, y + 54, 30, C.amber, 0.18);
-    } else {
-      px(g, x + 14, y + 30, 4, 26, C.purple);
-      px(g, x + 10, y + 38, 12, 4, C.purple);
-      px(g, x + 15, y + 62, 2, 2, C.red);
-    }
-    px(g, x - 2, y + 94, 36, 4, C.forest);
+    drawSprite(g, GATE_SPRITES[this.gate.open ? 1 : 0], this.gate.x - 4, this.gate.y);
+    if (this.gate.open) glow(g, this.gate.x + 16, this.gate.y + 54, 30, C.amber, 0.15);
   }
 
   drawShard(g, shard) {
     if (shard.collected) return;
     const bob = Math.round(Math.sin(this.time * 3 + shard.phase) * 2);
+    const frame = Math.abs(Math.floor(this.time * 6 + shard.phase)) % SHARD_SPRITES.length;
     const x = Math.round(shard.x);
     const y = Math.round(shard.y + bob);
-    glow(g, x, y, 13, C.amber, 0.18);
-    px(g, x - 1, y - 7, 3, 2, C.cream);
-    px(g, x - 3, y - 5, 7, 3, C.amber);
-    px(g, x - 4, y - 2, 9, 4, C.amber);
-    px(g, x - 3, y + 2, 7, 3, C.red);
-    px(g, x - 1, y + 5, 3, 2, C.amber);
-    px(g, x, y - 4, 1, 5, C.cream);
+    glow(g, x, y, 12, C.amber, 0.14);
+    drawSprite(g, SHARD_SPRITES[frame], x - 4, y - 6);
   }
 
   drawRelic(g) {
     const relic = this.relic;
     if (relic.collected) return;
     const y = Math.round(relic.y + Math.sin(this.time * 2) * 2);
-    glow(g, relic.x, y, 24, C.amber, 0.2);
-    pixelCircle(g, relic.x, y, 10, C.ink);
-    pixelCircle(g, relic.x, y, 7, C.amber);
-    pixelCircle(g, relic.x, y, 4, C.purple);
-    px(g, relic.x - 1, y - 12, 3, 24, C.cream);
-    px(g, relic.x - 12, y - 1, 24, 3, C.cream);
-    px(g, relic.x - 1, y - 1, 3, 3, C.amber);
+    const frame = Math.abs(Math.floor(this.time * 5)) % RELIC_SPRITES.length;
+    glow(g, relic.x, y, 22, C.amber, 0.16);
+    drawSprite(g, RELIC_SPRITES[frame], relic.x - 10, y - 10);
   }
 
   draw(g, game) {
     const start = Math.max(0, Math.floor(game.camera.x / TILE) - 1);
     const end = Math.min(this.cols, start + Math.ceil(VIEW_W / TILE) + 3);
-    for (let y = 0; y < this.rows; y++) {
+    const startY = Math.max(0, Math.floor(game.camera.y / TILE) - 1);
+    const endY = Math.min(this.rows, startY + Math.ceil(VIEW_H / TILE) + 3);
+    for (let y = startY; y < endY; y++) {
       for (let x = start; x < end; x++) {
         if (this.tiles[y][x]) this.drawTile(g, x, y, this.tiles[y][x]);
       }
@@ -970,41 +1296,59 @@ class Player {
   animation() {
     const definitions = {
       idle: [4, 5], walk: [6, 10], run: [6, 12], jump: [2, 6],
-      fall: [2, 6], land: [2, 8], interact: [2, 6], death: [4, 6]
+      fall: [2, 6], land: [2, 8], interact: [2, 6], attack: [2, 8],
+      hurt: [2, 10], death: [4, 6]
     };
-    const definition = definitions[this.state] || definitions.idle;
+    const state = this.invuln > 1 && !this.dead ? 'hurt' : this.state;
+    const definition = definitions[state] || definitions.idle;
     return Math.floor(this.animTime * definition[1]) % definition[0];
   }
 
   draw(g, game) {
     const alpha = this.invuln > 0 && Math.floor(game.time * 18) % 2 ? 0.35 : 1;
-    drawAdventurer(g, this.centerX, this.y + this.h, this.direction, this.state, this.animation(), game.time, alpha);
-    if (!this.dead) glow(g, this.centerX + this.direction * 8, this.y + 9, 18, C.amber, 0.13);
+    const state = this.invuln > 1 && !this.dead ? 'hurt' : this.state;
+    drawAdventurer(g, this.centerX, this.y + this.h, this.direction, state, this.animation(), game.time, alpha);
+    if (!this.dead) glow(g, this.centerX + this.direction * 8, this.y + 9, 18, C.amber, 0.11);
   }
 }
 
 function drawMoon(g, x, y, radius) {
-  pixelCircle(g, x, y, radius + 3, C.night);
+  pixelCircle(g, x, y, radius + 2, C.night);
   pixelCircle(g, x, y, radius, C.moon);
-  pixelCircle(g, x - 5, y - 7, 7, C.pale);
-  px(g, x - 13, y - 4, 7, 5, C.night);
-  px(g, x + 5, y + 5, 9, 6, C.night);
-  px(g, x - 2, y + 13, 6, 4, C.purple);
-  px(g, x + 12, y - 12, 5, 4, C.pale);
+  pixelCircle(g, x - 5, y - 6, 6, C.pale);
+  px(g, x - 12, y - 3, 6, 4, C.night);
+  px(g, x + 4, y + 5, 8, 5, C.night);
+  px(g, x - 2, y + 12, 5, 3, C.purple);
+  px(g, x + 10, y - 10, 4, 3, C.pale);
+}
+
+function ditherRect(g, x, y, w, h, color, spacing = 4) {
+  g.fillStyle = color;
+  for (let yy = 0; yy < h; yy += 2) {
+    for (let xx = (yy % spacing); xx < w; xx += spacing) g.fillRect(Math.round(x + xx), Math.round(y + yy), 1, 1);
+  }
 }
 
 function drawMountainLayer(g, camera, factor, baseY, color, seed, height) {
-  g.fillStyle = color;
-  g.beginPath();
-  g.moveTo(-20, VIEW_H);
-  for (let x = -20; x <= VIEW_W + 20; x += 12) {
-    const world = x + camera * factor;
-    const peak = baseY - hash(Math.floor(world / 12), seed) * height;
-    g.lineTo(x, Math.round(peak));
+  const step = 8;
+  const offset = mod(camera * factor, step * 4);
+  for (let x = -step * 4 - offset; x < VIEW_W + step * 4; x += step) {
+    const world = Math.floor((x + camera * factor) / step);
+    const peak = baseY - hash(world, seed) * height;
+    for (let xx = 0; xx < step; xx += 2) {
+      const ridge = Math.round(peak + Math.abs(xx - step / 2) * 0.35);
+      px(g, x + xx, ridge, 2, VIEW_H - ridge, color);
+    }
+    if (hash(world, seed + 4) > 0.72) px(g, x + 2, peak + 3, 2, 2, C.purple);
   }
-  g.lineTo(VIEW_W + 20, VIEW_H);
-  g.closePath();
-  g.fill();
+}
+
+function drawCloud(g, x, y, scale, color) {
+  pixelCircle(g, x, y, 7 * scale, color);
+  pixelCircle(g, x + 9 * scale, y - 3 * scale, 9 * scale, color);
+  pixelCircle(g, x + 20 * scale, y, 7 * scale, color);
+  px(g, x - 5 * scale, y + 4 * scale, 30 * scale, 4 * scale, color);
+  ditherRect(g, x - 4 * scale, y + 7 * scale, 28 * scale, 3 * scale, C.night, 4);
 }
 
 function drawPine(g, x, baseY, height, color) {
@@ -1013,6 +1357,7 @@ function drawPine(g, x, baseY, height, color) {
     const width = Math.max(1, Math.floor((y / height) * height * 0.28));
     px(g, x - width, baseY - height + y, width * 2 + 1, 3, color);
   }
+  px(g, x - 2, baseY - height + 5, 2, 3, C.purple);
 }
 
 function drawTree(g, x, baseY, scale, color, seed) {
@@ -1026,6 +1371,7 @@ function drawTree(g, x, baseY, scale, color, seed) {
   pixelCircle(g, x + 9 * scale, baseY - 48 * scale, 11 * scale, color);
   pixelCircle(g, x, baseY - 52 * scale, 10 * scale, color);
   if (seed > 0.5) px(g, x - 18 * scale, baseY - 35 * scale, 8 * scale, 3 * scale, color);
+  ditherRect(g, x - 15 * scale, baseY - 55 * scale, 30 * scale, 12 * scale, C.night, 5);
 }
 
 function drawRuin(g, x, baseY, scale, color) {
@@ -1036,41 +1382,59 @@ function drawRuin(g, x, baseY, scale, color) {
   px(g, x + 7 * scale, baseY - 48 * scale, 15 * scale, 25 * scale, C.deep);
   px(g, x + 10 * scale, baseY - 44 * scale, 9 * scale, 21 * scale, C.ink);
   px(g, x + 3 * scale, baseY - 18 * scale, 24 * scale, 3 * scale, C.forest);
+  px(g, x + 2 * scale, baseY - 62 * scale, 3 * scale, 18 * scale, C.moss);
+  px(g, x + 25 * scale, baseY - 55 * scale, 2 * scale, 24 * scale, C.forest);
 }
 
-function drawBackground(g, camera, time) {
+function drawWaterfall(g, x, y, height, time) {
+  px(g, x, y, 8, height, C.night);
+  px(g, x + 2, y, 4, height, C.water);
+  for (let i = 0; i < height; i += 6) {
+    const shift = Math.floor(time * 12 + i) % 6;
+    px(g, x + 2 + shift % 3, y + i, 1, 3, C.moon);
+  }
+  px(g, x - 2, y + height - 2, 12, 2, C.moon);
+}
+
+function drawBackground(g, camera, time, cameraY = 0) {
   px(g, 0, 0, VIEW_W, VIEW_H, C.deep);
-  for (let i = 0; i < 65; i++) {
-    const x = mod(hash(i, 1) * 560 - camera * 0.025, 560) - 40;
-    const y = 8 + hash(i, 2) * 120;
+  px(g, 0, 0, VIEW_W, 72, C.sky);
+  ditherRect(g, 0, 58, VIEW_W, 30, C.night, 4);
+  for (let i = 0; i < 52; i++) {
+    const x = mod(hash(i, 1) * 460 - camera * 0.025, 460) - 38;
+    const y = 6 + hash(i, 2) * 94 - cameraY * 0.025;
     const twinkle = Math.sin(time * 2 + i) > 0.3 ? C.pale : C.night;
     px(g, x, y, i % 7 === 0 ? 2 : 1, 1, twinkle);
   }
-  drawMoon(g, 358 - camera * 0.025, 40, 27);
-  drawMountainLayer(g, camera, 0.08, 155, C.night, 3, 70);
-  drawMountainLayer(g, camera, 0.15, 178, C.purple, 7, 50);
-  for (let i = 0; i < 28; i++) {
-    const x = mod(i * 53 - camera * 0.22, 650) - 70;
-    drawPine(g, x, 211, 30 + hash(i, 8) *  60, C.night);
+  drawMoon(g, 302 - camera * 0.025, 34 - cameraY * 0.03, 22);
+  drawCloud(g, mod(40 - camera * 0.04 + time * 2, 460) - 40, 54, 0.7, C.night);
+  drawCloud(g, mod(260 - camera * 0.04 + time * 1.5, 460) - 40, 76, 0.5, C.purple);
+  drawMountainLayer(g, camera, 0.08, 126 - cameraY * 0.08, C.night, 3, 54);
+  drawMountainLayer(g, camera, 0.15, 151 - cameraY * 0.12, C.purple, 7, 38);
+  for (let i = 0; i < 24; i++) {
+    const x = mod(i * 47 - camera * 0.22, 560) - 70;
+    drawPine(g, x, 178 - cameraY * 0.18, 26 + hash(i, 8) * 48, C.night);
   }
-  drawRuin(g, 405 - camera * 0.3, 211, 1.15, C.purple);
-  drawRuin(g, 85 - camera * 0.3, 211, 0.8, C.night);
-  for (let i = 0; i < 12; i++) {
-    const x = mod(i * 97 - camera * 0.38, 760) - 100;
-    drawTree(g, x, 226, 0.65 + hash(i, 9) * 0.45, C.purple, hash(i, 10));
+  drawRuin(g, 330 - camera * 0.3, 178 - cameraY * 0.22, 0.9, C.purple);
+  drawRuin(g, 62 - camera * 0.3, 178 - cameraY * 0.22, 0.65, C.night);
+  drawWaterfall(g, 286 - camera * 0.28, 105 - cameraY * 0.2,  70, time);
+  for (let i = 0; i < 10; i++) {
+    const x = mod(i * 83 - camera * 0.38, 650) - 90;
+    drawTree(g, x, 190 - cameraY * 0.25, 0.5 + hash(i, 9) * 0.35, C.purple, hash(i, 10));
   }
-  for (let i = 0; i < 5; i++) {
-    const x = mod(i * 131 - camera * 0.12 + time * 3, 650) - 80;
+  for (let i = 0; i < 4; i++) {
+    const x = mod(i * 117 - camera * 0.12 + time * 3, 540) - 70;
     g.globalAlpha = 0.12;
-    pixelCircle(g, x, 188 + i * 9, 22, C.moon);
+    px(g, x, 148 + i * 10 - cameraY * 0.1, 70, 3, C.moon);
+    ditherRect(g, x + 8, 151 + i * 10 - cameraY * 0.1, 54, 4, C.moon, 4);
     g.globalAlpha = 1;
   }
 }
 
-function drawForeground(g, camera, time) {
-  for (let i = 0; i < 18; i++) {
-    const x = mod(i * 83 - camera * 1.08, 700) - 80;
-    const y = 254 + hash(i, 14) * 16;
+function drawForeground(g, camera, time, cameraY = 0) {
+  for (let i = 0; i < 16; i++) {
+    const x = mod(i * 71 - camera * 1.08, 620) - 70;
+    const y = VIEW_H - 2 + hash(i, 14) * 10 - cameraY * 0.05;
     px(g, x, y - 12, 2, 14, C.ink);
     px(g, x - 5, y - 10, 6, 2, C.forest);
     px(g, x + 2, y - 15, 6, 2, C.forest);
@@ -1080,16 +1444,16 @@ function drawForeground(g, camera, time) {
       px(g, x + 6, y - 3, 6, 2, C.red);
     }
   }
-  for (let i = 0; i < 22; i++) {
-    const x = mod(hash(i, 21) * 540 - camera * 0.5 + time * (2 + i % 3), 540) - 30;
-    const y = 45 + hash(i, 22) * 170 + Math.sin(time + i) * 4;
+  for (let i = 0; i < 20; i++) {
+    const x = mod(hash(i, 21) * 440 - camera * 0.5 + time * (2 + i % 3), 440) - 28;
+    const y = 30 + hash(i, 22) * 150 - cameraY * 0.1 + Math.sin(time + i) * 3;
     g.globalAlpha = 0.35 + Math.sin(time * 3 + i) * 0.2;
     px(g, x, y, i % 5 === 0 ? 2 : 1, 1, i % 3 === 0 ? C.amber : C.moss);
   }
   g.globalAlpha = 1;
-  for (let i = 0; i < 18; i++) {
-    const x = mod(hash(i, 31) * 520 - camera * 0.7 + time * 4, 520) - 20;
-    const y = 90 + hash(i, 32) * 150;
+  for (let i = 0; i < 16; i++) {
+    const x = mod(hash(i, 31) * 420 - camera * 0.7 + time * 4, 420) - 18;
+    const y = 70 + hash(i, 32) * 130 - cameraY * 0.1;
     g.globalAlpha = 0.22;
     px(g, x, y, 1, 1, C.cream);
   }
@@ -1098,59 +1462,61 @@ function drawForeground(g, camera, time) {
 
 class UIManager {
   constructor() {
-    this.buttonHeight = 18;
+    this.buttonHeight = 16;
   }
 
   buttons(game) {
     const make = (text, x, y, w, action, enabled = true) => ({ text, x, y, w, h: this.buttonHeight, action, enabled });
     if (game.state === 'menu') {
       return [
-        make('NEW GAME', 160, 112, 160, () => game.startNewGame()),
-        make('CONTINUE', 160, 136, 160, () => game.continueGame(), !!game.saveData),
-        make('SETTINGS', 160, 160, 160, () => game.setState('settings')),
-        make('QUIT', 160, 184, 160, () => game.setState('quit'))
+        make('NEW GAME', 112, 72, 160, () => game.startNewGame()),
+        make('CONTINUE', 112, 94, 160, () => game.continueGame(), !!game.saveData),
+        make('SETTINGS', 112, 116, 160, () => game.setState('settings')),
+        make('QUIT', 112, 138, 160, () => game.setState('quit'))
       ];
     }
     if (game.state === 'settings') {
       return [
-        make(game.audio.muted ? 'SOUND: OFF' : 'SOUND: ON', 140, 184, 200, () => game.audio.toggle()),
-        make('BACK', 140, 208, 200, () => game.setState('menu'))
+        make(game.audio.muted ? 'SOUND: OFF' : 'SOUND: ON', 92, 126, 200, () => game.audio.toggle()),
+        make('BACK', 92, 150, 200, () => game.setState('menu'))
       ];
     }
     if (game.state === 'paused') {
       return [
-        make('RESUME', 160, 104, 160, () => game.setState('playing')),
-        make('RESTART LEVEL', 160, 128, 160, () => game.startNewGame()),
-        make('MAIN MENU', 160, 152, 160, () => game.returnMenu())
+        make('RESUME', 112, 66, 160, () => game.setState('playing')),
+        make('RESTART LEVEL', 112, 90, 160, () => game.startNewGame()),
+        make('MAIN MENU', 112, 114, 160, () => game.returnMenu())
       ];
     }
     if (game.state === 'gameover') {
       return [
-        make('RESTART', 160, 158, 160, () => game.startNewGame()),
-        make('MAIN MENU', 160, 182, 160, () => game.returnMenu())
+        make('RESTART', 112, 108, 160, () => game.startNewGame()),
+        make('MAIN MENU', 112, 132, 160, () => game.returnMenu())
       ];
     }
     if (game.state === 'victory') {
       return [
-        make('RESTART', 160, 184, 160, () => game.startNewGame()),
-        make('MAIN MENU', 160, 208, 160, () => game.returnMenu())
+        make('RESTART', 112, 144, 160, () => game.startNewGame()),
+        make('MAIN MENU', 112, 168, 160, () => game.returnMenu())
       ];
     }
-    if (game.state === 'quit') return [make('RETURN TO MENU', 140, 174, 200, () => game.returnMenu())];
+    if (game.state === 'quit') return [make('RETURN TO MENU', 92, 112, 200, () => game.returnMenu())];
     return [];
   }
 
   drawButton(g, game, button, index) {
     const selected = index === game.menuIndex;
-    const color = !button.enabled ? C.purple : selected ? C.amber : C.moss;
-    px(g, button.x - 2, button.y - 2, button.w + 4, button.h + 4, 'rgba(8, 11, 20, 0.72)');
+    const color = !button.enabled ? C.purple : selected ? C.amber : C.steelLight;
+    px(g, button.x - 2, button.y - 2, button.w + 4, button.h + 4, C.ink);
+    px(g, button.x, button.y, button.w, button.h, selected ? C.night : C.deep);
     frameRect(g, button.x, button.y, button.w, button.h, color);
+    px(g, button.x + 3, button.y + 3, button.w - 6, 1, selected ? C.forest : C.purple);
     if (selected && button.enabled) {
-      px(g, button.x - 8, button.y + 6, 3, 3, C.amber);
-      px(g, button.x + button.w + 5, button.y + 6, 3, 3, C.amber);
-      drawLanternIcon(g, button.x - 20, button.y + 2, true, 0.7);
+      px(g, button.x - 7, button.y + 6, 3, 3, C.amber);
+      px(g, button.x + button.w + 4, button.y + 6, 3, 3, C.amber);
+      drawLanternIcon(g, button.x - 16, button.y + 2, true);
     }
-    label(g, button.text, button.x + button.w / 2, button.y + button.h / 2 + 1, 9, color);
+    label(g, button.text, button.x + button.w / 2, button.y + button.h / 2 + 1, 8, color);
   }
 
   drawButtons(g, game) {
@@ -1159,82 +1525,91 @@ class UIManager {
   }
 
   drawHUD(g, game) {
-    px(g, 4, 4, 91, 21, 'rgba(8, 11, 20, 0.62)');
+    px(g, 4, 4, 91, 21, 'rgba(8, 11, 20, 0.78)');
+    frameRect(g, 4, 4, 91, 21, C.purple);
     label(g, 'HEALTH', 9, 9, 6, C.cream, 'left');
-    for (let i = 0; i < 3; i++) drawLanternIcon(g, 10 + i * 18, 13, i < game.health, 0.75);
-    px(g, 356, 4, 120, 21, 'rgba(8, 11, 20, 0.62)');
-    drawShardIcon(g, 364, 7, 0.8);
-    label(g, `${game.shardCount}/${game.level.shards.length}`, 382, 14, 9, C.amber, 'left');
-    drawRelicIcon(g, 435, 7, game.relicFound);
-    label(g, game.relicFound ? 'RELIC' : '—', 451, 14, 6, game.relicFound ? C.amber : C.moss, 'left');
-    if (game.level.checkpoint.active) label(g, 'SHRINE LIT', 8, 254, 6, C.amber, 'left');
+    for (let i = 0; i < 3; i++) drawLanternIcon(g, 10 + i * 18, 13, i < game.health);
+    px(g, 260, 4, 120, 21, 'rgba(8, 11, 20, 0.78)');
+    frameRect(g, 260, 4, 120, 21, C.purple);
+    drawShardIcon(g, 268, 7);
+    label(g, `${game.shardCount}/${game.level.shards.length}`, 280, 14, 9, C.amber, 'left');
+    drawRelicIcon(g, 330, 7, game.relicFound);
+    label(g, game.relicFound ? 'RELIC' : '—', 346, 14, 6, game.relicFound ? C.amber : C.moss, 'left');
+    if (game.level.checkpoint.active) label(g, 'SHRINE LIT', 8, VIEW_H - 12, 6, C.amber, 'left');
     if (game.messageTimer > 0 && game.message) {
-      const width = Math.min(420, Math.max(180, game.message.length * 5 + 24));
-      px(g, (VIEW_W - width) / 2, 232, width, 18, 'rgba(8, 11, 20, 0.82)');
-      frameRect(g, (VIEW_W - width) / 2, 232, width, 18, C.purple);
-      label(g, game.message, VIEW_W / 2, 241, 7, C.cream);
+      const width = Math.min(340, Math.max(160, game.message.length * 6 + 20));
+      const x = (VIEW_W - width) / 2;
+      const y = VIEW_H - 34;
+      px(g, x, y, width, 18, 'rgba(8, 11, 20, 0.88)');
+      frameRect(g, x, y, width, 18, C.steel);
+      label(g, game.message, VIEW_W / 2, y + 9, 7, C.cream);
     }
   }
 
   panel(g, x, y, w, h) {
-    px(g, x, y, w, h, 'rgba(8, 11, 20, 0.94)');
-    frameRect(g, x, y, w, h, C.purple);
-    px(g, x + 5, y + 5, w - 10, 1, C.forest);
+    px(g, x, y, w, h, 'rgba(8, 11, 20, 0.96)');
+    frameRect(g, x, y, w, h, C.steel);
+    frameRect(g, x + 3, y + 3, w - 6, h - 6, C.purple);
+    px(g, x + 7, y + 7, w - 14, 1, C.forest);
+    px(g, x + 7, y + h - 8, w - 14, 1, C.night);
   }
 
   drawMain(g, game) {
-    label(g, 'ASHENLIGHT', VIEW_W / 2, 43, 25, C.amber);
-    label(g, 'A LANTERN IN THE LONG NIGHT', VIEW_W / 2, 66, 7, C.moss);
-    px(g, 104, 80, 272, 1, C.purple);
-    px(g, 232, 76, 16, 2, C.amber);
-    px(g, 237, 73, 6, 8, C.amber);
+    label(g, 'ASHENLIGHT', VIEW_W / 2, 28, 21, C.amber);
+    label(g, 'A LANTERN IN THE LONG NIGHT', VIEW_W / 2, 47, 7, C.moss);
+    px(g, 72, 58, 240, 1, C.purple);
+    px(g, 184, 55, 16, 2, C.amber);
+    px(g, 189, 52, 6, 8, C.amber);
+    drawShardIcon(g,  60, 20);
+    drawShardIcon(g, 318, 20);
     this.drawButtons(g, game);
-    label(g, 'PRESS ENTER TO BEGIN', VIEW_W / 2, 229, 8, C.cream);
-    label(g, 'V 1.0', 464, 257, 6, C.moss, 'right');
+    label(g, 'PRESS ENTER TO BEGIN', VIEW_W / 2, 174, 7, C.cream);
+    label(g, 'V 1.0', 374, 202, 6, C.moss, 'right');
   }
 
   drawSettings(g, game) {
-    this.panel(g, 110, 60, 260, 174);
-    label(g, 'SETTINGS', VIEW_W / 2, 78, 14, C.amber);
-    label(g, 'A / D  MOVE     SPACE  JUMP', VIEW_W / 2, 103, 7, C.cream);
-    label(g, 'SHIFT  SPRINT     E  INTERACT', VIEW_W / 2, 118, 7, C.cream);
-    label(g, 'R  RESTART     ESC  PAUSE     M  MUTE', VIEW_W / 2, 133, 7, C.cream);
-    label(g, 'Best experienced with sound on.', VIEW_W / 2, 158, 7, C.moss);
+    this.panel(g, 52, 28, 280, 164);
+    label(g, 'SETTINGS', VIEW_W / 2, 40, 14, C.amber);
+    label(g, 'A / D  MOVE     SPACE  JUMP', VIEW_W / 2, 60, 7, C.cream);
+    label(g, 'SHIFT  SPRINT     E  INTERACT', VIEW_W / 2, 73, 7, C.cream);
+    label(g, 'R  RESTART     ESC  PAUSE     M  MUTE', VIEW_W / 2, 86, 7, C.cream);
+    label(g, 'BEST EXPERIENCED WITH SOUND ON.', VIEW_W / 2, 108, 7, C.moss);
     this.drawButtons(g, game);
   }
 
   drawPause(g, game) {
-    px(g, 0, 0, VIEW_W, VIEW_H, 'rgba(8, 11, 20, 0.58)');
-    this.panel(g, 120, 60, 240, 142);
-    label(g, 'PAUSED', VIEW_W / 2, 80, 14, C.amber);
+    px(g, 0, 0, VIEW_W, VIEW_H, 'rgba(8, 11, 20, 0.66)');
+    this.panel(g, 72, 28, 240, 156);
+    label(g, 'PAUSED', VIEW_W / 2, 40, 14, C.amber);
     this.drawButtons(g, game);
+    label(g, 'THE FOREST WAITS.', VIEW_W / 2, 154, 7, C.moss);
   }
 
   drawGameOver(g, game) {
-    px(g, 0, 0, VIEW_W, VIEW_H, 'rgba(8, 11, 20, 0.68)');
-    this.panel(g, 110, 70, 260, 142);
-    label(g, 'THE LIGHT FADES', VIEW_W / 2, 88, 14, C.red);
-    label(g, `${game.shardCount} SHARDS  ·  ${formatTime(game.elapsed)}`, VIEW_W / 2, 111, 8, C.cream);
-    label(g, 'The forest remembers.', VIEW_W / 2, 130, 7, C.moss);
+    px(g, 0, 0, VIEW_W, VIEW_H, 'rgba(8, 11, 20, 0.72)');
+    this.panel(g, 52, 28, 280, 160);
+    label(g, 'THE LIGHT FADES', VIEW_W / 2, 42, 14, C.red);
+    label(g, `${game.shardCount} SHARDS  ·  ${formatTime(game.elapsed)}`, VIEW_W / 2, 66, 8, C.cream);
+    label(g, 'THE FOREST REMEMBERS.', VIEW_W / 2, 84, 7, C.moss);
     this.drawButtons(g, game);
   }
 
   drawVictory(g, game) {
-    px(g, 0, 0, VIEW_W, VIEW_H, 'rgba(8, 11, 20, 0.62)');
-    this.panel(g, 90, 42, 300, 196);
-    label(g, 'DAWN BREAKS', VIEW_W / 2, 62, 16, C.amber);
-    label(g, 'THE ANCIENT FOREST IS FREE', VIEW_W / 2, 82, 7, C.moss);
-    label(g, `TIME  ${formatTime(game.elapsed)}`, VIEW_W / 2, 108, 9, C.cream);
-    label(g, `SHARDS  ${game.shardCount}/${game.level.shards.length}`, VIEW_W / 2, 126, 9, C.amber);
-    label(g, `RELIC  ${game.relicFound ? 'FOUND' : 'STILL HIDDEN'}`, VIEW_W / 2, 144, 9, game.relicFound ? C.amber : C.moss);
-    label(g, 'Your lantern carries the morning.', VIEW_W / 2, 163, 7, C.cream);
+    px(g, 0, 0, VIEW_W, VIEW_H, 'rgba(8, 11, 20, 0.68)');
+    this.panel(g, 42, 18, 300, 184);
+    label(g, 'DAWN BREAKS', VIEW_W / 2, 30, 16, C.amber);
+    label(g, 'THE ANCIENT FOREST IS FREE', VIEW_W / 2, 48, 7, C.moss);
+    label(g, `TIME  ${formatTime(game.elapsed)}`, VIEW_W / 2, 70, 9, C.cream);
+    label(g, `SHARDS  ${game.shardCount}/${game.level.shards.length}`, VIEW_W / 2, 88, 9, C.amber);
+    label(g, `RELIC  ${game.relicFound ? 'FOUND' : 'STILL HIDDEN'}`, VIEW_W / 2, 106, 9, game.relicFound ? C.amber : C.moss);
+    label(g, 'YOUR LANTERN CARRIES THE MORNING.', VIEW_W / 2, 124, 7, C.cream);
     this.drawButtons(g, game);
   }
 
   drawQuit(g, game) {
-    this.panel(g, 110, 82, 260, 122);
-    label(g, 'THE LANTERN DIMS', VIEW_W / 2, 108, 13, C.amber);
-    label(g, 'Thanks for walking the forgotten path.', VIEW_W / 2, 132, 7, C.cream);
+    this.panel(g, 52, 40, 280, 130);
+    label(g, 'THE LANTERN DIMS', VIEW_W / 2, 56, 14, C.amber);
+    label(g, 'THANKS FOR WALKING THE FORGOTTEN PATH.', VIEW_W / 2, 80, 7, C.cream);
     this.drawButtons(g, game);
   }
 
@@ -1504,6 +1879,7 @@ class Game {
     this.player.vy = 0;
     this.player.invuln = 1.5;
     this.camera.x = clamp(this.player.centerX - VIEW_W / 2, 0, this.level.width - VIEW_W);
+    this.camera.y = clamp(this.level.height - VIEW_H, 0, this.level.height - VIEW_H);
   }
 
   updateCollectibles() {
@@ -1571,7 +1947,7 @@ class Game {
       this.updateCollectibles();
       this.checkHazards();
       this.checkGate();
-      if (this.player.y > VIEW_H +  40) {
+      if (this.player.y > this.level.height + 38) {
         this.damagePlayer(this.player.centerX, true);
         if (this.state === 'playing') this.respawn();
       }
@@ -1588,33 +1964,36 @@ class Game {
     g.imageSmoothingEnabled = false;
     g.save();
     if (this.state === 'menu' || this.state === 'settings' || this.state === 'quit') {
-      drawBackground(g, this.time * 4, this.time);
-      px(g, 0, 224, VIEW_W, 46, C.deep);
-      px(g, 0, 224, VIEW_W, 3, C.forest);
-      for (let x = 0; x < VIEW_W; x += 16) px(g, x, 228 + (x % 32 ? 4 : 0), 14, 2, C.purple);
-      drawAdventurer(g, 405, 224, -1, 'idle', Math.floor(this.time * 5) % 4, this.time);
-      glow(g, 397, 215, 30, C.amber, 0.14);
-      drawForeground(g, this.time * 4, this.time);
+      drawBackground(g, this.time * 4, this.time, 0);
+      const groundY = VIEW_H - 46;
+      px(g, 0, groundY, VIEW_W, VIEW_H - groundY, C.deep);
+      for (let x = 0; x < VIEW_W; x += TILE) {
+        drawSprite(g, tileSprite('grass', 4, hash(x, 0)), x, groundY);
+        drawSprite(g, tileSprite('dirt', 0, hash(x, 1)), x, groundY + TILE);
+      }
+      drawAdventurer(g, 330, groundY, -1, 'idle', Math.floor(this.time * 5) % 4, this.time);
+      glow(g, 322, groundY - 9, 24, C.amber, 0.12);
+      drawForeground(g, this.time * 4, this.time, 0);
       px(g, 0, 0, VIEW_W, VIEW_H, 'rgba(8, 11, 20, 0.12)');
     } else {
       const shakeX = this.shake ? Math.round(Math.sin(this.time * 91) * this.shake) : 0;
       const shakeY = this.shake ? Math.round(Math.cos(this.time * 77) * this.shake * 0.5) : 0;
       g.save();
       g.translate(shakeX, shakeY);
-      drawBackground(g, this.camera.x, this.time);
+      drawBackground(g, this.camera.x, this.time, this.camera.y);
       g.save();
-      g.translate(-Math.round(this.camera.x), 0);
+      g.translate(-Math.round(this.camera.x), -Math.round(this.camera.y));
       this.level.draw(g, this);
       this.player.draw(g, this);
       this.particles.draw(g);
       g.restore();
-      drawForeground(g, this.camera.x, this.time);
+      drawForeground(g, this.camera.x, this.time, this.camera.y);
       this.lighting.apply(g, this);
       g.restore();
     }
     this.ui.draw(g, this);
     if (this.flash > 0) {
-      g.fillStyle = `rgba(201, 108, 88, ${this.flash * 1.8})`;
+      g.fillStyle = `rgba(184, 74, 74, ${this.flash * 1.8})`;
       g.fillRect(0, 0, VIEW_W, VIEW_H);
     }
     g.restore();
@@ -1631,7 +2010,8 @@ class Game {
   }
 
   resize() {
-    const scale = Math.max(1, Math.floor(Math.min(window.innerWidth / VIEW_W, window.innerHeight / VIEW_H)));
+    const fit = Math.min(window.innerWidth / VIEW_W, window.innerHeight / VIEW_H);
+    const scale = fit >= 1 ? Math.floor(fit) : fit;
     canvas.style.width = `${VIEW_W * scale}px`;
     canvas.style.height = `${VIEW_H * scale}px`;
   }
